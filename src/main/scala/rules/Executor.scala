@@ -415,10 +415,19 @@ object executor extends ExecutionRules {
                                    analysisInfos: AnalysisInfos, v: Verifier): Seq[(Term, Option[ast.Exp])] = {
     if (Verifier.config.isDependencyAnalysisEnabled) {
       tArgs.zip(eArgsWithDAInfo).map { case (tArg, eArg) =>
-        val argNew = v.decider.fresh(tArg.sort, None)
-        v.decider.assume(Equals(argNew, tArg), None,
+        // fresh(_, None) always crashes in debug mode: Decider#fresh looks up the PType of every fresh symbol it
+        // creates then, as DebugSourcePos.from needs it, and assumes callers always have one (e.g. the debugOn
+        // branch below passes the expression, never a fresh variable, so this case did not exist before).
+        val argNew = v.decider.fresh(tArg.sort, Option.when(debugOn)(extractPTypeFromExp(eArg)))
+        val eqTerm = Equals(argNew, tArg)
+        // Likewise, assume(_, None, _) always crashes in debug mode: Decider#assume looks up the DebugExp of every
+        // assumption it records then, which no caller of this particular overload had failed to pass before.
+        v.decider.assume(eqTerm, Option.when(debugOn)(DebugExp.createInstance(s"argument binding for $eArg", eqTerm, isInternal_ = true)),
           analysisInfos.withMergeInfo(SimpleDependencyAnalysisMerge(DependencyAnalysisSourceInfo.createAnalysisSourceInfo(eArg))))
-        (argNew, None)
+        // In debug mode, every store entry needs an expression (e.g. Evaluator's FieldAccess case does .get on it);
+        // the called member's parameter is equal to this one by construction, so showing the actual argument for it
+        // is also more informative than the synthetic fresh variable would be.
+        (argNew, Option.when(debugOn)(eArg))
       }
     } else if (debugOn) {
       tArgs zip eArgsNew.get.map(Some(_))

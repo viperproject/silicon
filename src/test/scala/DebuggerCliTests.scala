@@ -55,6 +55,16 @@ class DebuggerCliTests extends AnyFunSuite {
     assert(output.contains("(from: ") && output.contains("forall.vpr @ line 5"), output)
   }
 
+  test("does not crash on a method call, with the dependency analysis enabled") {
+    // callArgumentBindings binds a called method's parameters to fresh variables when the dependency analysis is
+    // enabled, which crashed in debug mode: neither the fresh variable nor the assumption equating it with the
+    // argument had the expression/DebugExp debug mode assumes every one of them has.
+    val output = runCli("call", extraArgs = List("--dependencyAnalysis", "computeGraphOnly",
+      "--proverArgs", "proof=true unsat-core=true", "--assertionMode", "pp"))(line("p"))
+    assert(output.contains("FAIL: `x.f == 1` might not hold"), output)
+    assert(!output.contains("Unexpected error"), output)
+  }
+
   test("still gives the right reason for a failing check that needs a heap chunk's permission") {
     // The dependency analysis gives a chunk's permission a term that depends on a label it tells the prover about
     // separately (Prover#assume(Term, Option[String])); replaying the obligation into a fresh prover must replay

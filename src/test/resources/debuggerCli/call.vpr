@@ -1,0 +1,17 @@
+field f: Int
+
+method inc(x: Ref)
+  requires acc(x.f)
+  ensures acc(x.f)
+  ensures x.f == old(x.f) + 1
+{
+  x.f := x.f + 1
+}
+
+method client(x: Ref)
+  requires acc(x.f)
+{
+  inc(x)
+  inc(x)
+  assert x.f == 1
+}
