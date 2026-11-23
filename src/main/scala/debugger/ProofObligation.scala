@@ -44,7 +44,13 @@ case class ProofObligation(s: State,
                              * [[SiliconDebugSession.prove]]. */
                            assertionOutdated: Boolean = false,
                            /** What the user changed with debugger commands. */
-                           userChanges: UserChanges = UserChanges()
+                           userChanges: UserChanges = UserChanges(),
+                           /** The dependency analysis' per-chunk permission labels that were true when this obligation
+                             * was captured (see `DependencyAnalysisAwareDeciderProvider.assumeLabel`); a chunk's
+                             * permission may be `Ite(label, ..., NoPerm)`, so replaying it (see
+                             * `SiliconDebugSession.initVerifier`) needs these, which `PathConditions.analysisLabels`
+                             * tracks apart from ordinary assumptions precisely because chunks need them this way. */
+                           analysisLabels: Seq[Term] = Seq.empty
                           ){
 
   /**

@@ -147,7 +147,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
           val newObl = ProofObligation(ctx.state.get, ctx.verifier.get, ctx.proverDecls, ctx.preambleAssumptions,
             ctx.branchConditions, ctx.branchConditionExps, ctx.assumptions, ctx.failedAssertion,
             ctx.failedAssertionExp, None, new DebugExpPrintConfiguration, currResult.message.reason,
-            newDebugResolver(), newDebugTranslator())
+            newDebugResolver(), newDebugTranslator(), analysisLabels = ctx.analysisLabels)
           currentIndex = Some(idx)
           // The verification already computed a counterexample for this failure; show it right away.
           counterexample = ctx.counterExample.map(CounterexampleModelBuilder.build(_))
@@ -192,7 +192,8 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     val pcs = v.decider.pcs
     val newObl = ProofObligation(s, v, v.decider.prover.getAllEmits(), v.decider.prover.preambleAssumptions,
       pcs.branchConditions, pcs.branchConditionExps.map(bce => bce._1 -> bce._2.get), pcs.assumptionExps,
-      True, eAssertion, None, new DebugExpPrintConfiguration, reason, newDebugResolver(), newDebugTranslator())
+      True, eAssertion, None, new DebugExpPrintConfiguration, reason, newDebugResolver(), newDebugTranslator(),
+      analysisLabels = pcs.analysisLabels.toSeq)
     currentIndex = None
     counterexample = None
     initTypechecker(newObl, Some(scope), msgs)
@@ -836,6 +837,10 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     v.decider.prover.emit(obl.proverEmits)
 
     obl.preambleAssumptions foreach (a => v.decider.prover.assumeAxioms(a.terms, a.description))
+    // The dependency analysis gives a chunk's permission a term like Ite(label, ..., NoPerm) and only ever tells the
+    // prover "label" separately, via Prover#assume(Term, Option[String]), which (unlike Decider#assume) is not part
+    // of a chunk or a DebugExp and would otherwise be lost on replay, making a chunk look like it has no permission.
+    obl.analysisLabels foreach v.decider.prover.assume
 
     msgs += DebugMessage.info("Initializing prover...")
     obl.assumptionsExp foreach (debugExp => v.decider.debuggerAssume(debugExp.getAllTerms(new mutable.HashSet()), debugExp))

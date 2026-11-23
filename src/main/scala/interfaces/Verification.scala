@@ -149,7 +149,8 @@ case class SiliconDebuggingFailureContext(branchConditions: Seq[Term],
                                           functionDecls: Set[FunctionDecl],
                                           assumptions: InsertionOrderedSet[DebugExp],
                                           failedAssertion: Term,
-                                          failedAssertionExp: DebugExp) extends FailureContext {
+                                          failedAssertionExp: DebugExp,
+                                          analysisLabels: Seq[Term] = Seq.empty) extends FailureContext {
 
   override lazy val toString: String = ""
 }

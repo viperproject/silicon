@@ -1,0 +1,19 @@
+field f: Int
+
+method test(x: Ref, y: Ref)
+  requires acc(x.f)
+  requires acc(y.f)
+  requires x.f >= 0
+  ensures acc(x.f)
+  ensures acc(y.f)
+  ensures y.f == old(y.f)
+  ensures x.f == 0
+{
+  while (x.f > 0)
+    invariant acc(x.f)
+    invariant acc(y.f)
+    invariant x.f >= 0
+  {
+    x.f := x.f - 1
+  }
+}

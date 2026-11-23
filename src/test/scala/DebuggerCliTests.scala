@@ -55,6 +55,17 @@ class DebuggerCliTests extends AnyFunSuite {
     assert(output.contains("(from: ") && output.contains("forall.vpr @ line 5"), output)
   }
 
+  test("still gives the right reason for a failing check that needs a heap chunk's permission") {
+    // The dependency analysis gives a chunk's permission a term that depends on a label it tells the prover about
+    // separately (Prover#assume(Term, Option[String])); replaying the obligation into a fresh prover must replay
+    // that too (ProofObligation.analysisLabels), or a chunk looks like it has no permission, and :prove reports
+    // "insufficient permission" instead of the real reason, y.f == old(y.f) not holding.
+    val output = runCli("loopFrame", extraArgs = List("--dependencyAnalysis", "computeGraphOnly",
+      "--proverArgs", "proof=true unsat-core=true", "--assertionMode", "pp"))(line("p"))
+    assert(output.contains("FAIL: `y.f == old(y.f)` might not hold: Assertion y.f == old(y.f) might not hold"),
+      output)
+  }
+
   test("shows nothing about where an assumption came from when the dependency analysis is disabled") {
     val output = runCli("forall")(line("p"))
     assert(!output.contains("(from: "), output)
