@@ -18,9 +18,9 @@ class DebuggerCliTests extends AnyFunSuite {
     *
     * @return everything the REPL printed.
     */
-  private def runCli(fileName: String)(inputs: (String => String)*): String = {
+  private def runCli(fileName: String, extraArgs: List[String] = Nil)(inputs: (String => String)*): String = {
     val backend = new Silicon(List("startedBy" -> s"Unit test ${this.getClass.getSimpleName}"))
-    backend.parseCommandLine(List("--enableDebugging", "--ignoreFile", "dummy.sil"))
+    backend.parseCommandLine(List("--enableDebugging", "--ignoreFile", "dummy.sil") ++ extraArgs)
     backend.start()
     try {
       val frontend = new tests.DummyFrontend
@@ -47,6 +47,18 @@ class DebuggerCliTests extends AnyFunSuite {
   private def idOf(output: String, start: String): String =
     raw"\[(\d+)\] ".r.findAllMatchIn(output).filter(m => output.startsWith(start, m.end)).toSeq.lastOption
       .map(_.group(1)).getOrElse(fail(s"no assumption starting with $start in:\n$output"))
+
+  test("shows where an assumption came from, if the dependency analysis is enabled") {
+    val output = runCli("forall", extraArgs = List("--dependencyAnalysis", "computeGraphOnly",
+      "--proverArgs", "proof=true unsat-core=true", "--assertionMode", "pp"))(line("p"))
+    // The forall is from the precondition of `one`, on line 5.
+    assert(output.contains("(from: ") && output.contains("forall.vpr @ line 5"), output)
+  }
+
+  test("shows nothing about where an assumption came from when the dependency analysis is disabled") {
+    val output = runCli("forall")(line("p"))
+    assert(!output.contains("(from: "), output)
+  }
 
   test("unfolds and folds a predicate, with the argument on the same line or when asked for it") {
     val output = runCli("fold")(line("u cell(x)"), line("f"), line("cell(x)"), line(":unfold cell(x)"))

@@ -51,9 +51,14 @@ object DebugRenderer {
 
   private def renderHandle(n: DebugNode): String = n.handle.map(h => s"[$h] ").getOrElse("")
 
-  /** Marks what the user changed with debugger commands, so that it can be told apart from what comes from the program. */
+  /**
+    * Marks what the user changed with debugger commands, so that it can be told apart from what comes from the
+    * program; for a node the user did not change, says where the dependency analysis says it came from, if it ran.
+    */
   private def renderOrigin(n: DebugNode, verb: String = "added"): String =
-    n.origin.map(c => s"    ($verb by: $c)").getOrElse("")
+    n.origin.map(c => s"    ($verb by: $c)")
+      .orElse(n.dependencySource.map(s => s"    (from: $s)"))
+      .getOrElse("")
 
   private def renderRemoved(removed: Seq[DebugNode]): String =
     if (removed.isEmpty) ""

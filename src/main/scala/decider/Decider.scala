@@ -319,9 +319,12 @@ trait DefaultDeciderProvider extends VerifierComponent { this: Verifier =>
      */
     def handleInfeasiblePath(hasAssertions: Boolean, hasAssumptions: Boolean, analysisInfos: AnalysisInfos): Unit = {}
 
-    def addDebugExp(e: DebugExp): Unit = {
+    def addDebugExp(e: DebugExp, analysisInfos: AnalysisInfos): Unit = {
       if (debugMode) {
-        pathConditions.addDebugExp(e)
+        // Only set when the dependency analysis is enabled for the member this assumption is from, see
+        // AnalysisInfos.default; a plain string, so a client needs no further knowledge of the analysis to show it.
+        val withSource = if (analysisInfos.analysisEnabled) e.withDependencySource(analysisInfos.getSourceInfo.toString) else e
+        pathConditions.addDebugExp(withSource)
       }
     }
 
@@ -346,7 +349,7 @@ trait DefaultDeciderProvider extends VerifierComponent { this: Verifier =>
       val filteredTerms = terms filterNot isKnownToBeTrue
 
       if (debugMode && filteredTerms.nonEmpty) {
-        addDebugExp(debugExp.get.withTerm(And(filteredTerms)))
+        addDebugExp(debugExp.get.withTerm(And(filteredTerms)), analysisInfos)
       }
 
       if (filteredTerms.nonEmpty) assumeWithoutSmokeChecks(InsertionOrderedSet(filteredTerms), analysisInfos, isDefinition = true)
@@ -359,7 +362,7 @@ trait DefaultDeciderProvider extends VerifierComponent { this: Verifier =>
 
 
       if (debugMode) {
-        filteredAssumptions foreach (a => addDebugExp(a._2.get.withTerm(a._1)))
+        filteredAssumptions foreach (a => addDebugExp(a._2.get.withTerm(a._1), analysisInfos))
       }
 
       if (filteredAssumptions.nonEmpty) {
@@ -370,7 +373,7 @@ trait DefaultDeciderProvider extends VerifierComponent { this: Verifier =>
     def assume(assumptions: Seq[Term], debugExps: Option[Seq[DebugExp]], analysisInfos: AnalysisInfos): Unit = {
       assumeWithoutSmokeChecks(InsertionOrderedSet(assumptions), analysisInfos)
       if (debugMode) {
-        debugExps.get foreach (e => addDebugExp(e))
+        debugExps.get foreach (e => addDebugExp(e, analysisInfos))
       }
     }
 
@@ -381,7 +384,7 @@ trait DefaultDeciderProvider extends VerifierComponent { this: Verifier =>
 
       if (filteredTerms.nonEmpty) {
         if (debugMode) {
-          addDebugExp(debugExp.get.withTerm(And(filteredTerms)))
+          addDebugExp(debugExp.get.withTerm(And(filteredTerms)), analysisInfos)
         }
 
         assumeWithoutSmokeChecks(InsertionOrderedSet(filteredTerms), analysisInfos)

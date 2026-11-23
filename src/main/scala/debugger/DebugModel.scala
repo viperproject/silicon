@@ -83,6 +83,8 @@ object DebugNodeKind {
   *                       than the program; for a node in [[ObligationModel.removed]], the command that removed it.
   * @param handle         how the user refers to a chunk of the current heap to remove it, e.g. `h3`; see
   *                       [[SiliconDebugSession.remove]].
+  * @param dependencySource where the dependency analysis says this came from, e.g. a loop invariant or the
+  *                       precondition of a call; see [[DebugExp.dependencySource]].
   */
 case class DebugNode(id: Int,
                      kind: String,
@@ -98,7 +100,11 @@ case class DebugNode(id: Int,
                      children: Seq[DebugNode] = Seq.empty,
                      quantifier: Option[String] = None,
                      origin: Option[String] = None,
-                     handle: Option[String] = None) {
+                     handle: Option[String] = None,
+                     /** Where the dependency analysis says this came from (the program statement, loop invariant,
+                       * precondition of a call, ...), rendered as text; see `DebugExp.dependencySource`. Only set
+                       * when the dependency analysis was enabled for the member this is from. */
+                     dependencySource: Option[String] = None) {
 
   /** True iff a client should offer to expand this node to obtain children it has not received yet. */
   def hasHiddenChildren: Boolean = children.size < childCount

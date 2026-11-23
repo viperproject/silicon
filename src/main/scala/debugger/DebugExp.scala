@@ -97,7 +97,11 @@ class DebugExp(val id: Int,
                val finalExp : Option[ast.Exp],
                val term : Option[Term],
                val isInternal_ : Boolean,
-               val children : InsertionOrderedSet[DebugExp]) {
+               val children : InsertionOrderedSet[DebugExp],
+               /** Where the dependency analysis says this assumption came from, e.g. the loop invariant or the
+                 * precondition of a call, rendered as text (see `DependencyAnalysisSourceInfo`); `None` unless the
+                 * dependency analysis was enabled for the member this came from, see `Decider.addDebugExp`. */
+               val dependencySource: Option[String] = None) {
 
   lazy val isGlobal: Boolean = {
     val thisGlobal = term match {
@@ -108,8 +112,11 @@ class DebugExp(val id: Int,
   }
 
   def withTerm(newTerm: Term): DebugExp = {
-    new DebugExp(id, description, originalExp, finalExp, Some(newTerm), isInternal_, children)
+    new DebugExp(id, description, originalExp, finalExp, Some(newTerm), isInternal_, children, dependencySource)
   }
+
+  /** This expression, with its dependency analysis origin set; see `dependencySource`. */
+  def withDependencySource(source: String): DebugExp = withChildrenAndSource(children, Some(source))
 
   def getAllTerms(visited: mutable.HashSet[DebugExp]): Seq[Term] = {
     if (visited.contains(this))
@@ -130,7 +137,14 @@ class DebugExp(val id: Int,
     * (see `getAllTerms`): the children of an implication, say, only hold under its condition.
     */
   protected def withChildren(newChildren: InsertionOrderedSet[DebugExp]): DebugExp =
-    new DebugExp(id, description, originalExp, finalExp, term, isInternal_, newChildren)
+    withChildrenAndSource(newChildren, dependencySource)
+
+  /**
+    * This expression with other children and, see `dependencySource`, a dependency analysis origin. Subclasses
+    * override this instead of `withChildren`, which only exists for callers that do not need to set the source.
+    */
+  protected def withChildrenAndSource(newChildren: InsertionOrderedSet[DebugExp], newSource: Option[String]): DebugExp =
+    new DebugExp(id, description, originalExp, finalExp, term, isInternal_, newChildren, newSource)
 
   override def toString: String = {
     toString(0, 6, new DebugExpPrintConfiguration)
@@ -186,7 +200,7 @@ class DebugExp(val id: Int,
     val (cs, count, elided) = childNodes(currDepth, filter.depthFor(id), filter)
     Some(DebugNode(id, DebugNodeKind.Assumption, topLevelLabel(filter), description,
       finalExp.map(_.toString), term.map(_.toString), isInternal_, count, elided, "", sourcePos, cs,
-      QuantifiedAssumption.quantifierOf(this).map(DebugNodeKind.quantifierName)))
+      QuantifiedAssumption.quantifierOf(this).map(DebugNodeKind.quantifierName), dependencySource = dependencySource))
   }
 
   def toNode(filter: DebugNodeFilter): Option[DebugNode] = toNode(0, filter.maxDepth, filter)
@@ -228,7 +242,9 @@ class ImplicationDebugExp(id: Int,
                           finalExp : Option[ast.Exp],
                           term : Option[Term],
                           isInternal_ : Boolean,
-                          children : InsertionOrderedSet[DebugExp]) extends DebugExp(id, description, originalExp, finalExp, term, isInternal_, children) {
+                          children : InsertionOrderedSet[DebugExp],
+                          dependencySource : Option[String] = None)
+    extends DebugExp(id, description, originalExp, finalExp, term, isInternal_, children, dependencySource) {
 
   override def getAllTerms(visited: mutable.HashSet[DebugExp]): Seq[Term] = {
     if (visited.contains(this))
@@ -239,7 +255,10 @@ class ImplicationDebugExp(id: Int,
   }
 
   override protected def withChildren(newChildren: InsertionOrderedSet[DebugExp]): DebugExp =
-    new ImplicationDebugExp(id, description, originalExp, finalExp, term, isInternal_, newChildren)
+    withChildrenAndSource(newChildren, dependencySource)
+
+  override protected def withChildrenAndSource(newChildren: InsertionOrderedSet[DebugExp], newSource: Option[String]): DebugExp =
+    new ImplicationDebugExp(id, description, originalExp, finalExp, term, isInternal_, newChildren, newSource)
 
   override def toString(currDepth: Int, maxDepth: Int, config: DebugExpPrintConfiguration): String = {
     if (isInternal_ && !config.isPrintInternalEnabled) {
@@ -260,7 +279,8 @@ class ImplicationDebugExp(id: Int,
     if (children.nonEmpty) {
       val (cs, count, elided) = childNodes(currDepth, filter.depthFor(id), filter)
       Some(DebugNode(id, DebugNodeKind.Implication, topLevelLabel(filter), description,
-        finalExp.map(_.toString), term.map(_.toString), isInternal_, count, elided, " ==> ", sourcePos, cs))
+        finalExp.map(_.toString), term.map(_.toString), isInternal_, count, elided, " ==> ", sourcePos, cs,
+        dependencySource = dependencySource))
     } else {
       Some(DebugNode(id, DebugNodeKind.Literal, "true", isInternal = isInternal_))
     }
@@ -275,7 +295,9 @@ class QuantifiedDebugExp(id: Int,
                          val qvars : Seq[ast.Exp],
                          val tQvars: Seq[Var],
                          val triggers: Seq[ast.Trigger],
-                         val tTriggers: Seq[Trigger]) extends DebugExp(id, description, None, None, None, isInternal_, children) {
+                         val tTriggers: Seq[Trigger],
+                         dependencySource : Option[String] = None)
+    extends DebugExp(id, description, None, None, None, isInternal_, children, dependencySource) {
   override def getAllTerms(visited: mutable.HashSet[DebugExp]): Seq[Term] = {
     if (visited.contains(this))
       return Seq.empty
@@ -285,7 +307,10 @@ class QuantifiedDebugExp(id: Int,
   }
 
   override protected def withChildren(newChildren: InsertionOrderedSet[DebugExp]): DebugExp =
-    new QuantifiedDebugExp(id, description, isInternal_, newChildren, quantifier, qvars, tQvars, triggers, tTriggers)
+    withChildrenAndSource(newChildren, dependencySource)
+
+  override protected def withChildrenAndSource(newChildren: InsertionOrderedSet[DebugExp], newSource: Option[String]): DebugExp =
+    new QuantifiedDebugExp(id, description, isInternal_, newChildren, quantifier, qvars, tQvars, triggers, tTriggers, newSource)
 
   override def toString(currDepth: Int, maxDepth: Int, config: DebugExpPrintConfiguration): String = {
     if (isInternal_ && !config.isPrintInternalEnabled) {
@@ -307,11 +332,12 @@ class QuantifiedDebugExp(id: Int,
       val (cs, count, elided) = childNodes(currDepth, filter.depthFor(id), filter)
       val label = (if (quantifier == "QA") "forall" else "exists") + " " + qvars.mkString(", ")
       Some(DebugNode(id, DebugNodeKind.Quantified, label, description, None, None, isInternal_,
-        count, elided, " :: ", qvars.headOption.flatMap(DebugSourcePos.from), cs, QuantifiedAssumption.quantifierOf(this).map(DebugNodeKind.quantifierName)))
+        count, elided, " :: ", qvars.headOption.flatMap(DebugSourcePos.from), cs,
+        QuantifiedAssumption.quantifierOf(this).map(DebugNodeKind.quantifierName), dependencySource = dependencySource))
     } else {
       // Matches `toString`, which does not print the children in this case.
       Some(DebugNode(id, DebugNodeKind.Quantified, topLevelLabel(filter), description,
-        None, None, isInternal_, 0, childrenElided = false, "", None, Seq.empty))
+        None, None, isInternal_, 0, childrenElided = false, "", None, Seq.empty, dependencySource = dependencySource))
     }
   }
 }
@@ -330,6 +356,7 @@ class InstantiationDebugExp(id: Int,
                                                          InsertionOrderedSet.empty) {
 
   override protected def withChildren(newChildren: InsertionOrderedSet[DebugExp]): DebugExp = this
+  override protected def withChildrenAndSource(newChildren: InsertionOrderedSet[DebugExp], newSource: Option[String]): DebugExp = this
 }
 
 
