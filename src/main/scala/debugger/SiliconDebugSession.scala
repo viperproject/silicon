@@ -450,7 +450,10 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
   private def assertExp(e: ast.Exp, o: ProofObligation, msgs: mutable.ListBuffer[DebugMessage]): DebugCommandResult = {
     evalExp(e, o, o.v, msgs) match {
       case Some((_, resT, _, resV, _)) =>
+        usedAssumptionIds = Set.empty
+        resV.decider.prover.resetUnsatCoreLabels()
         val proved = resV.decider.prover.assert(resT, o.timeout)
+        if (proved) usedAssumptionIds = SiliconDebugSession.idsFromUnsatCoreLabels(resV.decider.prover.unsatCoreLabels)
         msgs += DebugMessage.info(
           if (proved) "PASS: The expression holds in this state.\n"
           else "FAIL: The expression could not be proved in this state.\n")
