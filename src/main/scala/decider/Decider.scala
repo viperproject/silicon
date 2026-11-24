@@ -400,12 +400,15 @@ trait DefaultDeciderProvider extends VerifierComponent { this: Verifier =>
     }
 
     def debuggerAssume(terms: Iterable[Term], de: DebugExp) = {
+      // de is null from evalAssumption, called before the top-level DebugExp for a user-added free assumption
+      // exists; such an assumption just isn't named, and so never shows up in a later :prove's UNSAT core.
+      val id = Option(de).map(_.id)
       terms.zipWithIndex.foreach { case (t, i) =>
         if (!_debuggerAssumedTerms.contains(t)) {
           _debuggerAssumedTerms += t
           // Named so that a later successful :prove can show whether this assumption was in the UNSAT core
           // (see Prover#enableUnsatCoreTracking, SiliconDebugSession.prove).
-          prover.assume(t, Some(DebugExp.unsatCoreLabel(de.id, i)))
+          prover.assume(t, id.map(DebugExp.unsatCoreLabel(_, i)))
         }
       }
     }
