@@ -85,6 +85,7 @@ object ObligationModelBuilder {
       }
       DebugNode(syntheticId(HeapSection, counter), DebugNodeKind.Chunk, chunkString(c, obl),
         expString = predicateInstance, termString = Some(c.toString), origin = origins.get(c),
+        dependencySource = obl.chunkOrigins.get(c),
         // The numbering of ProofObligation.removeChunks.
         handle = Option.when(removable)(s"h${idx + 1}"))
     }
@@ -173,7 +174,7 @@ object ObligationModelBuilder {
     }
     val chunks = obl.userChanges.removedChunks.zipWithIndex.map { case ((c, command), idx) =>
       DebugNode(syntheticId(RemovedSection, idx), DebugNodeKind.Chunk, chunkString(c, obl),
-        termString = Some(c.toString), origin = Some(command))
+        termString = Some(c.toString), origin = Some(command), dependencySource = obl.chunkOrigins.get(c))
     }
     assumptions ++ chunks
   }

@@ -147,7 +147,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
           val newObl = ProofObligation(ctx.state.get, ctx.verifier.get, ctx.proverDecls, ctx.preambleAssumptions,
             ctx.branchConditions, ctx.branchConditionExps, ctx.assumptions, ctx.failedAssertion,
             ctx.failedAssertionExp, None, new DebugExpPrintConfiguration, currResult.message.reason,
-            newDebugResolver(), newDebugTranslator(), analysisLabels = ctx.analysisLabels)
+            newDebugResolver(), newDebugTranslator(), analysisLabels = ctx.analysisLabels, chunkOrigins = ctx.chunkOrigins)
           currentIndex = Some(idx)
           // The verification already computed a counterexample for this failure; show it right away.
           counterexample = ctx.counterExample.map(CounterexampleModelBuilder.build(_))
@@ -193,7 +193,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     val newObl = ProofObligation(s, v, v.decider.prover.getAllEmits(), v.decider.prover.preambleAssumptions,
       pcs.branchConditions, pcs.branchConditionExps.map(bce => bce._1 -> bce._2.get), pcs.assumptionExps,
       True, eAssertion, None, new DebugExpPrintConfiguration, reason, newDebugResolver(), newDebugTranslator(),
-      analysisLabels = pcs.analysisLabels.toSeq)
+      analysisLabels = pcs.analysisLabels.toSeq, chunkOrigins = v.decider.chunkOrigins)
     currentIndex = None
     counterexample = None
     initTypechecker(newObl, Some(scope), msgs)

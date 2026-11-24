@@ -150,7 +150,10 @@ case class SiliconDebuggingFailureContext(branchConditions: Seq[Term],
                                           assumptions: InsertionOrderedSet[DebugExp],
                                           failedAssertion: Term,
                                           failedAssertionExp: DebugExp,
-                                          analysisLabels: Seq[Term] = Seq.empty) extends FailureContext {
+                                          analysisLabels: Seq[Term] = Seq.empty,
+                                          /** See `Decider.chunkOrigins`; snapshot at the point of failure, for the
+                                            * chunks in `state`'s heap. */
+                                          chunkOrigins: Map[Chunk, String] = Map.empty) extends FailureContext {
 
   override lazy val toString: String = ""
 }

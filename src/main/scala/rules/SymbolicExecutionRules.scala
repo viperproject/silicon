@@ -147,7 +147,7 @@ trait SymbolicExecutionRules {
       res.failureContexts = Seq(SiliconDebuggingFailureContext(v.decider.pcs.branchConditions, v.decider.pcs.branchConditionExps.map(bce => bce._1 -> bce._2.get),
         counterexample, reasonUnknown, Some(s), Some(v), v.decider.prover.getAllEmits(), v.decider.prover.preambleAssumptions,
         v.decider.macroDecls, v.decider.functionDecls, assumptions, failedAssert, failedAssertExp.get,
-        v.decider.pcs.analysisLabels.toSeq))
+        v.decider.pcs.analysisLabels.toSeq, v.decider.chunkOrigins))
     } else {
       res.failureContexts = Seq(SiliconFailureContext(branchconditions, counterexample, reasonUnknown))
     }

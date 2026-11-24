@@ -15,6 +15,7 @@ import viper.silicon.interfaces._
 import viper.silicon.interfaces.decider._
 import viper.silicon.logger.records.data.{DeciderAssertRecord, DeciderAssumeRecord, ProverAssertRecord}
 import viper.silicon.state._
+import viper.silicon.state.chunks.Chunk
 import viper.silicon.state.terms.{Term, _}
 import viper.silicon.utils.ast.{extractPTypeFromExp, simplifyVariableName}
 import viper.silicon.verifier.{Verifier, VerifierComponent}
@@ -44,6 +45,11 @@ trait Decider {
   def createProver(proverName: String, userArgsString: Option[String]): Option[DependencyNotFoundError]
 
   def pcs: PathConditionStack
+
+  /** The statement/expression a heap chunk's permission came from, if the dependency analysis recorded one for it
+    * (see `DependencyAnalysisAwareDeciderProvider.registerChunk`); empty if the analysis is not enabled. Looked up
+    * by the chunk itself, since (unlike assumptions) chunks have no id of their own. */
+  def chunkOrigins: Map[Chunk, String]
 
   def debugVariableTypes: Map[String, PType]
 
@@ -177,6 +183,8 @@ trait DefaultDeciderProvider extends VerifierComponent { this: Verifier =>
     def prover: P = _prover
 
     def pcs: PathConditionStack = pathConditions
+
+    def chunkOrigins: Map[Chunk, String] = Map.empty
 
     var debugVariableTypes : Map[String, PType] = Map.empty
 

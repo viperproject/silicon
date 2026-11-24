@@ -50,7 +50,11 @@ case class ProofObligation(s: State,
                              * permission may be `Ite(label, ..., NoPerm)`, so replaying it (see
                              * `SiliconDebugSession.initVerifier`) needs these, which `PathConditions.analysisLabels`
                              * tracks apart from ordinary assumptions precisely because chunks need them this way. */
-                           analysisLabels: Seq[Term] = Seq.empty
+                           analysisLabels: Seq[Term] = Seq.empty,
+                           /** Which statement/expression a heap chunk's permission came from, if the dependency
+                             * analysis was enabled when it was created (see `Decider.chunkOrigins`); shown in the
+                             * debugger the same way an assumption's `DebugExp.dependencySource` is. */
+                           chunkOrigins: Map[Chunk, String] = Map.empty
                           ){
 
   /**

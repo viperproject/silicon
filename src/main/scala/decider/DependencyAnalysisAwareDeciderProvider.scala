@@ -9,7 +9,7 @@ package viper.silicon.decider
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
 import viper.silicon.dependencyAnalysis._
 import viper.silicon.dependencyAnalysis.graph._
-import viper.silicon.state.chunks.GeneralChunk
+import viper.silicon.state.chunks.{Chunk, GeneralChunk}
 import viper.silicon.state.terms.{False, Implies, Term, True}
 import viper.silicon.verifier.{DependencyAnalysisAwareVerifier, Verifier}
 import viper.silver.ast
@@ -47,6 +47,11 @@ trait DependencyAnalysisAwareDeciderProvider extends DefaultDeciderProvider { v:
 
     private var dependencyAnalyzer: DependencyAnalyzer = new NoDependencyAnalyzer()
     override def getDependencyAnalyzer: DependencyAnalyzer = dependencyAnalyzer
+
+    /* A chunk's perm term already encodes the branch it was created on (Ite(label, ..., NoPerm)), so a fresh
+     * chunk never collides with one from an earlier member or branch; nothing here needs resetting per member. */
+    private var _chunkOrigins: viper.silicon.Map[Chunk, String] = viper.silicon.Map.empty
+    override def chunkOrigins: viper.silicon.Map[Chunk, String] = _chunkOrigins
 
     override def analysisHooks: AnalysisHooks = DependencyAnalysisHooks
 
@@ -183,11 +188,15 @@ trait DependencyAnalysisAwareDeciderProvider extends DefaultDeciderProvider { v:
 
       val labelNodeOpt = createAnalysisLabelNode()
 
-      if (analysisInfos.isExhaledChunk)
-        dependencyAnalyzer.registerExhaleChunk(buildChunk, perm, labelNodeOpt, analysisInfos.analysisInfos)
-      else {
-        dependencyAnalyzer.registerInhaleChunk(buildChunk, perm, labelNodeOpt, analysisInfos.analysisInfos)
-      }
+      val chunk =
+        if (analysisInfos.isExhaledChunk)
+          dependencyAnalyzer.registerExhaleChunk(buildChunk, perm, labelNodeOpt, analysisInfos.analysisInfos)
+        else {
+          dependencyAnalyzer.registerInhaleChunk(buildChunk, perm, labelNodeOpt, analysisInfos.analysisInfos)
+        }
+      // Chunk is a case class with no field of its own for this, unlike DebugExp/DebugNode's dependencySource.
+      _chunkOrigins += (chunk -> analysisInfos.analysisInfos.getSourceInfo.toString)
+      chunk
     }
 
     override def createAnalysisLabelNode(sourceNodeId: Option[Int] = None): Option[LabelNode] = {

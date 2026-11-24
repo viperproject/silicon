@@ -55,6 +55,13 @@ class DebuggerCliTests extends AnyFunSuite {
     assert(output.contains("(from: ") && output.contains("forall.vpr @ line 5"), output)
   }
 
+  test("shows where a heap chunk's permission came from, if the dependency analysis is enabled") {
+    val output = runCli("fold", extraArgs = List("--dependencyAnalysis", "computeGraphOnly",
+      "--proverArgs", "proof=true unsat-core=true", "--assertionMode", "pp"))()
+    // cell(x) is inhaled from the precondition of readCell, on line 8.
+    assert(output.contains("cell(x@1") && output.contains("(from: ") && output.contains("fold.vpr @ line 8"), output)
+  }
+
   test("does not crash on a method call, with the dependency analysis enabled") {
     // callArgumentBindings binds a called method's parameters to fresh variables when the dependency analysis is
     // enabled, which crashed in debug mode: neither the fresh variable nor the assumption equating it with the
