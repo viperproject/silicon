@@ -141,6 +141,14 @@ class DebuggerCliTests extends AnyFunSuite {
     assert(output.contains("Invalid input"), output)
   }
 
+  test("marks the assumptions a successful :prove actually used") {
+    val output = runCli("forall")(
+      o => s"i ${idOf(o, "(forall i@1")} 3",
+      line("p"))
+    assert(output.contains("PASS: `g(3) > 0` holds"), output)
+    assert(output.contains("(used in proof)"), output)
+  }
+
   test("instantiates a forall assumption, with the values on the same line or when asked for them") {
     val output = runCli("forall")(
       line("p"),

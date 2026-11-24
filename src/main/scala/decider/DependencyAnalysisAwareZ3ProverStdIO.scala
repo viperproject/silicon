@@ -23,9 +23,6 @@ class DependencyAnalysisAwareZ3ProverStdIO(uniqueId: String, termConverter: Term
   /* The labels in the UNSAT core of the most recent assertion or check that was proven. */
   def getLastUnsatCore: Seq[String] = lastUnsatCore
 
-  def assume(term: Term, label: Option[String]): Unit =
-    assumeInternal(termConverter.convert(term), label)
-
   def assert(goal: Term, timeout: Option[Int], label: Option[String]): Boolean =
     assertInternal(termConverter.convert(goal), timeout, label)
 
@@ -38,8 +35,6 @@ class DependencyAnalysisAwareZ3ProverStdIO(uniqueId: String, termConverter: Term
 
 trait DependencyAnalysisProverHandler extends ProverLike {
   protected def axiomNodeRegistry: AxiomNodeRegistry
-
-  def assume(term: Term, label: Option[String]): Unit
 
   override def assumeAxiomsWithAnalysisInfo(axioms: InsertionOrderedSet[(Term, DependencyAnalysisAxiomInfo)], description: String): Unit = {
     if (debugMode)

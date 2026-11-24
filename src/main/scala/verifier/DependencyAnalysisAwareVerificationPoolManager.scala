@@ -21,7 +21,7 @@ class DependencyAnalysisAwareVerificationPoolManager(mainVerifier: DependencyAna
   private object DependencyAnalysisAwarePooledVerifiers extends DefaultPooledVerifiers with DependencyAnalysisProverHandler {
     override protected def axiomNodeRegistry: AxiomNodeRegistry = mainVerifier.axiomNodeRegistry
 
-    def assume(term: Term, label: Option[String]): Unit =
+    override def assume(term: Term, label: Option[String]): Unit =
       workerVerifiers foreach (_.decider.prover.assume(term, label))
 
     override def assumeAxiomsWithAnalysisInfo(axioms: InsertionOrderedSet[(Term, DependencyAnalysisAxiomInfo)], description: String): Unit =

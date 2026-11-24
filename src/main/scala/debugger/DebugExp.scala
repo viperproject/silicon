@@ -18,6 +18,18 @@ import scala.collection.mutable
 object DebugExp {
   private val idCounter: AtomicInteger = new AtomicInteger(0)
 
+  private val unsatCoreLabelPrefix = "debugAssumption_"
+
+  /** The prover label for the `index`-th term of the top-level assumption with the given id (an assumption's
+    * `getAllTerms` can produce more than one term); see `Decider.debuggerAssume` and `Prover#assume(Term,
+    * Option[String])`. Labels must be unique per prover, hence the index. */
+  def unsatCoreLabel(id: Int, index: Int): String = s"$unsatCoreLabelPrefix${id}_$index"
+
+  /** The id encoded in a label `unsatCoreLabel` produced, if it is one; see `SiliconDebugSession.prove`. */
+  def idFromUnsatCoreLabel(label: String): Option[Int] =
+    if (label.startsWith(unsatCoreLabelPrefix)) label.stripPrefix(unsatCoreLabelPrefix).split("_").headOption.flatMap(_.toIntOption)
+    else None
+
   def createInstance(description: Option[String],
                      originalExp: Option[ast.Exp],
                      finalExp: Option[ast.Exp],

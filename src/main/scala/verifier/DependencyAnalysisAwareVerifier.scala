@@ -72,7 +72,7 @@ class DependencyAnalysisAwareMainVerifier(config: Config,
   private object DependencyAnalysisAwareAllProvers extends AllProvers with DependencyAnalysisProverHandler {
     override protected def axiomNodeRegistry: AxiomNodeRegistry = DependencyAnalysisAwareMainVerifier.this.axiomNodeRegistry
 
-    def assume(term: Term, label: Option[String]): Unit = {
+    override def assume(term: Term, label: Option[String]): Unit = {
       decider.prover.assume(term, label)
       _verificationPoolManager.pooledVerifiers.assume(term, label)
     }

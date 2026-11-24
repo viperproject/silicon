@@ -97,7 +97,8 @@ object DebugRenderer {
     else {
       // Only assumptions have ids the user can refer to; for other nodes they would just be noise.
       val id = if (showIds) "[" + n.id + "] " else ""
-      "\n\t" + ("\t" * depth) + id + n.label + renderOrigin(n, originVerb) + n.childSeparator +
+      val usedMarker = if (n.usedInProof) " (used in proof)" else ""
+      "\n\t" + ("\t" * depth) + id + n.label + renderOrigin(n, originVerb) + usedMarker + n.childSeparator +
         renderChildren(n, depth, showIds)
     }
 

@@ -111,16 +111,24 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
 
   private var currentIndex: Option[Int] = None
 
-  private def buildModel(o: ProofObligation): ObligationModel =
-    ObligationModelBuilder.build(o, currentIndex.getOrElse(0), lastSolverOptions)
-      .copy(counterexample = counterexample)
+  /** The ids of the top-level assumptions in the UNSAT core of the most recent successful `:prove`; see [[prove]]. */
+  private var usedAssumptionIds: Set[Int] = Set.empty
+
+  private def buildModel(o: ProofObligation): ObligationModel = {
+    val m = ObligationModelBuilder.build(o, currentIndex.getOrElse(0), lastSolverOptions)
+    m.copy(counterexample = counterexample,
+      assumptions = m.assumptions.map(n => if (usedAssumptionIds.contains(n.id)) n.copy(usedInProof = true) else n))
+  }
 
   /** Whether the verification ran with counterexamples enabled; without that, the prover keeps no model. */
   def counterexamplesAvailable: Boolean = config.counterexample.toOption.isDefined
 
-  /** Marks the current counterexample as no longer matching the assumptions. */
-  private def invalidateCounterexample(): Unit =
+  /** Marks the current counterexample as no longer matching the assumptions, and forgets which assumptions the
+    * last successful `:prove` used, since both describe a proof attempt that a state-changing command invalidates. */
+  private def invalidateCounterexample(): Unit = {
     counterexample = counterexample.map(_.copy(stale = true))
+    usedAssumptionIds = Set.empty
+  }
 
   private def debugContextOf(f: Failure): Option[SiliconDebuggingFailureContext] =
     f.message.failureContexts.collectFirst { case c: SiliconDebuggingFailureContext => c }
@@ -613,6 +621,8 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
   def prove(): DebugCommandResult =
     if (isPausedAtStatement) DebugCommandResult.error(SiliconDebugSession.noAssertionDescription)
     else withObligation { (o, msgs) =>
+      usedAssumptionIds = Set.empty
+      o.v.decider.prover.resetUnsatCoreLabels()
       checkAgain(o) match {
         case Some(res) =>
           val what = o.originalErrorReason.offendingNode
@@ -629,6 +639,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
             case _ =>
               msgs += DebugMessage.info(s"PASS: `$what` holds in this state.\n")
               counterexample = None
+              usedAssumptionIds = SiliconDebugSession.idsFromUnsatCoreLabels(o.v.decider.prover.unsatCoreLabels)
               true
           }
           // The check may have left assumptions (and a model) in the prover; start from the obligation again.
@@ -645,6 +656,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
           if (proved) {
             msgs += DebugMessage.info("PASS: Proving obligation was successful.\n")
             counterexample = None
+            usedAssumptionIds = SiliconDebugSession.idsFromUnsatCoreLabels(o.v.decider.prover.unsatCoreLabels)
           } else {
             msgs += DebugMessage.info("FAIL: Proving obligation failed.\n")
             updateCounterexampleFromProver(o, msgs)
@@ -833,7 +845,16 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     val numbered = s"@(\\d+)@${java.util.regex.Pattern.quote(v.uniqueId)}(?![0-9])".r
     obl.proverEmits.iterator.flatMap(e => numbered.findAllMatchIn(e).map(_.group(1).toInt)).maxOption
       .foreach(max => v.identifierFactory.skipTo(max + 1))
-    v.decider.createProver(proverName, userArgsString)
+    // So that a later :prove can show which assumptions Z3 actually needed. Z3 only tracks named assertions for
+    // an UNSAT core if unsat-core=true was on its command line from the start (as Config.enableUnsatCores already
+    // requires), so this is added to the prover's own arguments here rather than enabled at runtime.
+    val isZ3 = proverName == Z3ProverStdIO.name
+    val withUnsatCores =
+      if (isZ3 && !userArgsString.exists(_.toLowerCase.contains("unsat-core=true")))
+        Some((userArgsString.getOrElse("") + " unsat-core=true").trim)
+      else userArgsString
+    v.decider.createProver(proverName, withUnsatCores)
+    if (isZ3) v.decider.prover.enableUnsatCoreTracking()
     v.decider.prover.emit(obl.proverEmits)
 
     obl.preambleAssumptions foreach (a => v.decider.prover.assumeAxioms(a.terms, a.description))
@@ -963,6 +984,10 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
 
 object SiliconDebugSession {
   val proverNames: Seq[String] = Seq(Z3ProverStdIO.name, Cvc5ProverStdIO.name)
+
+  /** The ids of the top-level assumptions a successful `:prove`'s UNSAT core shows Z3 actually used; see
+    * `DebugExp.unsatCoreLabel` and [[SiliconDebugSession.prove]]. */
+  def idsFromUnsatCoreLabels(labels: Set[String]): Set[Int] = labels.flatMap(DebugExp.idFromUnsatCoreLabel)
 
   /**
     * The assumption ids and heap chunk numbers in `text`, separated by commas or spaces, e.g. `12, h3` for assumption

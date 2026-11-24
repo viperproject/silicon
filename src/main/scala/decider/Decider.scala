@@ -400,13 +400,14 @@ trait DefaultDeciderProvider extends VerifierComponent { this: Verifier =>
     }
 
     def debuggerAssume(terms: Iterable[Term], de: DebugExp) = {
-      terms.foreach(t => {
+      terms.zipWithIndex.foreach { case (t, i) =>
         if (!_debuggerAssumedTerms.contains(t)) {
           _debuggerAssumedTerms += t
-          prover.assume(t)
-          //TODODELETEtermSources.put(t, de)
+          // Named so that a later successful :prove can show whether this assumption was in the UNSAT core
+          // (see Prover#enableUnsatCoreTracking, SiliconDebugSession.prove).
+          prover.assume(t, Some(DebugExp.unsatCoreLabel(de.id, i)))
         }
-      })
+      }
     }
 
     protected def assumeWithoutSmokeChecks(terms: InsertionOrderedSet[Term], analysisInfos: AnalysisInfos, isDefinition: Boolean = false): Unit =

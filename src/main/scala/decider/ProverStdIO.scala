@@ -40,6 +40,19 @@ abstract class ProverStdIO(uniqueId: String,
   protected var allEmits: Seq[String] = Seq()
   protected var proverLabelId: Int = 0
 
+  private var trackingUnsatCore: Boolean = false
+  private var _unsatCoreLabels: Set[String] = Set.empty
+
+  // Z3 only tracks named assertions for an UNSAT core if unsat-core=true was on its command line from the start
+  // (like Config.enableUnsatCores already requires); a runtime "(set-option :produce-unsat-cores true)" is not
+  // equivalent and silently does not work, so this only flips the flag onUnsat checks - the actual prover
+  // argument is added by the caller before starting the prover (see SiliconDebugSession.initVerifier).
+  override def enableUnsatCoreTracking(): Unit = trackingUnsatCore = true
+
+  override def unsatCoreLabels: Set[String] = _unsatCoreLabels
+
+  override def resetUnsatCoreLabels(): Unit = _unsatCoreLabels = Set.empty
+
   var proverPath: Path = _
   var lastReasonUnknown : String = _
   var lastModel : String = _
@@ -236,6 +249,9 @@ abstract class ProverStdIO(uniqueId: String,
     assumeInternal(termConverter.convert(term), None)
   }
 
+  override def assume(term: Term, label: Option[String]): Unit =
+    assumeInternal(termConverter.convert(term), label)
+
   def nextProverLabel(): String = {
     val label = "prover_" + proverLabelId
     proverLabelId += 1
@@ -301,9 +317,11 @@ abstract class ProverStdIO(uniqueId: String,
    * Invoked right after the prover reported unsat for an assertion checked via push/pop or for a check.
    */
   protected def onUnsat(): Unit = {
-    if (Verifier.config.enableUnsatCores()) {
+    if (Verifier.config.enableUnsatCores() || trackingUnsatCore) {
       writeLine("(get-unsat-core)")
-      readLine()
+      val core = readLine()
+      if (trackingUnsatCore)
+        _unsatCoreLabels ++= core.replace("(", "").replace(")", "").split(" ").filter(_.nonEmpty).toSet
     }
   }
 

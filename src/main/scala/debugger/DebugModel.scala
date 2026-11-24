@@ -104,7 +104,11 @@ case class DebugNode(id: Int,
                      /** Where the dependency analysis says this came from (the program statement, loop invariant,
                        * precondition of a call, ...), rendered as text; see `DebugExp.dependencySource`. Only set
                        * when the dependency analysis was enabled for the member this is from. */
-                     dependencySource: Option[String] = None) {
+                     dependencySource: Option[String] = None,
+                     /** True iff this assumption was in the UNSAT core of the most recent successful `:prove`, i.e.
+                       * Z3 actually needed it; set by `SiliconDebugSession.buildModel`, not by `ObligationModelBuilder`,
+                       * since it describes the last proof attempt rather than the obligation itself. */
+                     usedInProof: Boolean = false) {
 
   /** True iff a client should offer to expand this node to obtain children it has not received yet. */
   def hasHiddenChildren: Boolean = children.size < childCount

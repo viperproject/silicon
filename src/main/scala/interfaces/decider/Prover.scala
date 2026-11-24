@@ -40,6 +40,9 @@ trait ProverLike {
 
   def setOption(name: String, value: String): String
   def assume(term: Term): Unit
+  /** Like `assume(term)`, but named in the prover so that it can show up in an UNSAT core; provers that don't
+    * support this (or aren't tracking UNSAT cores) just ignore the label. */
+  def assume(term: Term, label: Option[String]): Unit = assume(term)
   def declare(decl: Decl): Unit
   /* By-name, such that callers' (potentially expensive) comment strings are only built if they are needed */
   def comment(content: => String): Unit
@@ -74,4 +77,15 @@ trait Prover extends ProverLike with StatefulComponent {
   def getAllDecls(): Seq[Decl]
 
   def getAllEmits(): Seq[String]
+
+  /** Turns on tracking of the labels in the UNSAT core of every successful push/pop assert from now on (see
+    * `assume(term, label)`), independent of `Config.enableUnsatCores`; the debugger uses this to show which
+    * assumptions a successful `:prove` actually needed. A no-op for provers that don't support it. */
+  def enableUnsatCoreTracking(): Unit = ()
+
+  /** The labels passed to `assume(term, label)` that were in the UNSAT core of any successful push/pop assert
+    * since the last `resetUnsatCoreLabels()`; empty unless `enableUnsatCoreTracking()` was called. */
+  def unsatCoreLabels: Set[String] = Set.empty
+
+  def resetUnsatCoreLabels(): Unit = ()
 }
