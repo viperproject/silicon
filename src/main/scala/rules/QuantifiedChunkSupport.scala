@@ -1784,7 +1784,7 @@ object quantifiedChunkSupporter extends QuantifiedChunkSupport {
               }
             } else {
               // required to register the taken permissions in the dependency analysis
-              val _ = v.chunkFactory.withPerm(ch, permsTaken, None, analysisInfos.forExhaledChunk)
+              val _ = v.chunkFactory.withPerm(ch, permsTaken, permsTakenExp, analysisInfos.forExhaledChunk)
             }
           }
           val tookEnoughCheck = Forall(codomainQVars, Implies(condition, permsNeeded === NoPerm), Nil)

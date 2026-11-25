@@ -1,0 +1,54 @@
+field val: Int
+define access(a)
+  (forall j: Int :: {slot(a,j).val} 0 <= j && j < len(a) ==> acc(slot(a,j).val))
+
+domain IArray {
+  function slot(a: IArray, i: Int): Ref
+  function len(a: IArray): Int
+  function first(r: Ref): IArray
+  function second(r: Ref): Int
+
+  axiom all_diff {
+    forall a: IArray, i: Int :: { slot(a,i) }
+      first(slot(a,i)) == a && second(slot(a,i)) == i
+  }
+
+  axiom len_nonneg {
+    forall a: IArray :: { len(a) }
+      len(a) >= 0
+  }
+}
+
+predicate reverseOrder(a: IArray)
+{
+    access(a) && (forall i: Int, j: Int :: 0 <= i < j < len(a) ==> slot(a,i).val >= slot(a,j).val)
+}
+
+predicate hIndex(a: IArray)
+{
+    access(a) && (forall i: Int, j: Int :: 0 <= i < j < len(a) ==> slot(a,i).val >= slot(a,j).val)
+}
+
+method compute(a: IArray, n: Int) returns (res: Int)
+    requires access(a)
+    requires n >= 1
+    requires len(a) >= n
+    ensures access(a)
+{
+    var h: Int := 0
+
+    assert h < n
+    assert acc(slot(a, h).val)
+    assert h < n ==> acc(slot(a, h).val)
+    while (h < n && h < slot(a, h).val) 
+        invariant access(a)
+        invariant n >= 1
+        invariant len(a) >= n
+        invariant h <= n
+        invariant h < n ==> acc(slot(a, h).val)
+    {
+        h := h + 1
+    }  
+    
+    res := h
+}

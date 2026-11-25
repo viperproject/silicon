@@ -21,7 +21,7 @@ import viper.silicon.state.terms.predef.{`?r`, `?s`}
 import viper.silicon.state._
 import viper.silicon.state.chunks._
 import viper.silicon.supporters.functions.{FunctionRecorder, NoopFunctionRecorder}
-import viper.silicon.utils.ast.{BigAnd, replaceVarsInExp}
+import viper.silicon.utils.ast.{BigAnd, extractPTypeFromExp, replaceVarsInExp}
 import viper.silicon.utils.{freshSnap, toSf}
 import viper.silicon.verifier.Verifier
 import viper.silver.ast
@@ -424,7 +424,8 @@ class DefaultHeapSupportRules extends HeapSupportRules {
     if (InfeasiblePath.canPathBeSkipped(v, true, false, analysisInfos)) {
 
       val sort = v.symbolConverter.toSort(fa.field.typ)
-      val newVar = v.decider.fresh(sort, None) // just make sure the returned term typechecks
+      // just make sure the returned term typechecks
+      val newVar = v.decider.fresh(sort, Option.when(debugOn)(extractPTypeFromExp(fa)))
       val s2 = s.copy(functionRecorder = s.functionRecorder.recordConstrainedVar(newVar, True))
       return Q(s2, newVar, v)
     }

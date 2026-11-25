@@ -72,6 +72,16 @@ class DebuggerCliTests extends AnyFunSuite {
     assert(!output.contains("Unexpected error"), output)
   }
 
+  test("does not crash on a quantified field chunk, with the dependency analysis enabled") {
+    // Two DA-only branches passed None for a chunk's/fresh variable's expression in debug mode, which crashed:
+    // quantifiedChunkSupporter.removePermissions registering a fully depleted chunk (QuantifiedFieldChunk.permExp's
+    // conditionExp.map(... permValueExp.get) then failed), and evalFieldAccess's infeasible-path shortcut, which
+    // only runs with the dependency analysis on (Decider.fresh's pType.get then failed).
+    val output = runCli("quantifiedFieldDA", extraArgs = List("--dependencyAnalysis", "computeGraphOnly",
+      "--proverArgs", "proof=true unsat-core=true", "--assertionMode", "pp"))(line("p"))
+    assert(!output.contains("Unexpected error"), output)
+  }
+
   test("still gives the right reason for a failing check that needs a heap chunk's permission") {
     // The dependency analysis gives a chunk's permission a term that depends on a label it tells the prover about
     // separately (Prover#assume(Term, Option[String])); replaying the obligation into a fresh prover must replay
