@@ -57,7 +57,6 @@ trait Decider {
   def setCurrentBranchCondition(t: Term, te: (ast.Exp, Option[ast.Exp]), analysisInfos: AnalysisInfos): Unit
   def setPathConditionMark(): Mark
 
-  // TODO: (Jack) I think these can be deleted and replaced with constructing debug groups.
   def startDebugSubExp(): Unit
   def finishDebugSubExp(description : String): Unit
 

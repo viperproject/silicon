@@ -748,7 +748,7 @@ object executor extends ExecutionRules {
               val wildcards = s3.constrainableARPs -- s1.constrainableARPs
               predicateSupporter.unfold(s3, predicate, tArgs, eArgsNew, tPerm, ePermNew, wildcards, pve, v3, pa, analysisInfos)(
                 (s4, v4) => {
-                  v2.decider.finishDebugSubExp(s"unfolded ${pa.toString}")
+                  v4.decider.finishDebugSubExp(s"unfolded ${pa.toString}")
                   val s4a = if (debugOn) v4.finishKeyHeap(s4) else s4
                   Q(s4a, v4)
                 })

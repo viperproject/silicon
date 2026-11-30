@@ -543,6 +543,7 @@ object moreCompleteExhaleSupporter extends SymbolicExecutionRules {
       case true =>
         val constraintExp = permsExp.map(pe => ast.EqCmp(pe, totalPermTakenExp.get)())
         v.decider.assume(perms === totalPermTaken, Option.when(debugOn)(DebugExp.awaitTerm(constraintExp, constraintExp)), analysisInfos)
+        v.decider.finishDebugSubExp(s"consume permissions for ${resource.toString()}")
         if (returnSnap) {
           summarise(s1, relevantChunks.toSeq, resource, args, argsExp, None, v)((s2, snap, _, _, v1) =>
             Q(s2, updatedChunks, Some(snap), v1))

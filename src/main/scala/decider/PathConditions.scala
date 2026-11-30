@@ -513,7 +513,6 @@ private trait LayeredPathConditionStackLike {
             triggers, tTriggers, InsertionOrderedSet(quantBody), InsertionOrderedSet(quantification))
           nonGlobals += quantDebugExp
         } else {
-          // TODO: Check why we end up here, is this just a backup?
           nonGlobals += DebugQuantifier(Some("quantifiedExp"), isInternal = false, quantifier, qvars, tQvars,
             triggers, tTriggers, layerNonGlobals, InsertionOrderedSet(quantification))
         }
