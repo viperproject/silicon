@@ -12,7 +12,6 @@ import scala.io.StdIn.readLine
 import viper.silver.ast
 import viper.silver.ast._
 import viper.silver.ast.utility.Simplifier
-import viper.silver.frontend.FrontendStateCache
 import viper.silver.parser._
 import viper.silver.reporter.{NoopReporter, Reporter}
 import viper.silver.utility.Common.OptionOps
@@ -21,7 +20,6 @@ import viper.silver.verifier.{ErrorReason, PartialVerificationError}
 
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
 import viper.silicon.debugger.DebugGroupNode.termsOf
-import viper.silicon.debugger.debugger.AnyDebugNode
 import viper.silicon.decider.{Cvc5ProverStdIO, RecordedPathConditions, Z3ProverStdIO}
 import viper.silicon.dependencyAnalysis.NoopAnalysisInfos
 import viper.silicon.interfaces.{Failure, SiliconDebuggingFailureContext, Success, VerificationResult}
@@ -34,13 +32,6 @@ import viper.silicon.state.terms.{Term, True}
 import viper.silicon.state.{Heap, IdentifierFactory, State}
 import viper.silicon.utils.ast.simplifyVariableName
 import viper.silicon.verifier.{MainVerifier, Verifier, WorkerVerifier}
-
-package object debugger {
-  type AnyDebugNode = DebugNode[_]
-  // These are constructors which are used in decider.assume, where terms are later attached to DebugAssumptions
-  type PreDebugAssumption = Term => DebugAssumptionNode[_]
-  type PreDebugGroup = InsertionOrderedSet[DebugNode[_]] => DebugGroupNode[_]
-}
 
 case class ProofObligation(s: State,
                            v: Verifier,
@@ -258,15 +249,6 @@ case class ProofObligation(s: State,
     "\n" + originalErrorInfo + branchConditionString + storeString + heapString +
       axiomsString + declarationsString + assumptionString + assertionString
   }
-}
-
-object ProofObligation {
-  def apply(s: State, v: Verifier, assertion: Term, eAssertion: DebugExp, reason: ErrorReason): ProofObligation =
-    new ProofObligation(s, v, v.decider.prover.getAllEmits(), v.decider.prover.preambleAssumptions,
-      v.decider.pcs.branchConditions, v.decider.pcs.branchConditionExps.map(bce => bce._1 -> bce._2.get),
-      v.decider.pcs.assumptionExps, assertion, eAssertion, None, new DebugPrintConfiguration, reason,
-      new DebugResolver(FrontendStateCache.pprogram, FrontendStateCache.resolver.names),
-      new DebugTranslator(FrontendStateCache.pprogram, FrontendStateCache.translator.getMembers()))
 }
 
 class SiliconDebugger(verificationResults: List[VerificationResult],

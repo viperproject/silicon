@@ -6,32 +6,32 @@
 
 package viper.silicon.supporters.functions
 
-import com.typesafe.scalalogging.Logger
 import viper.silver.ast
 import viper.silver.ast._
 import viper.silver.ast.utility.Functions
 import viper.silver.components.StatefulComponent
 import viper.silver.dependencyAnalysis._
+import viper.silver.parser.PType
 import viper.silver.verifier.errors.{ContractNotWellformed, FunctionNotWellformed, PostconditionViolated}
-import viper.silicon.{Map, Stack, toMap}
-import viper.silicon.interfaces.decider.ProverLike
-import viper.silicon.interfaces._
-import viper.silicon.state._
-import viper.silicon.state.State.OldHeaps
-import viper.silicon.state.terms._
-import viper.silicon.state.terms.predef.`?s`
+
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
-import viper.silicon.debugger.{DebugExp, DebugGroup}
-import viper.silicon.debugger.debugger.AnyDebugNode
+import viper.silicon.debugger.{AnyDebugNode, DebugExp, DebugGroup}
 import viper.silicon.decider.Decider
 import viper.silicon.dependencyAnalysis._
+import viper.silicon.interfaces._
+import viper.silicon.interfaces.decider.ProverLike
 import viper.silicon.rules.{consumer, evaluator, executionFlowController, producer}
+import viper.silicon.state.State.OldHeaps
+import viper.silicon.state._
+import viper.silicon.state.terms._
+import viper.silicon.state.terms.predef.`?s`
 import viper.silicon.supporters.{AnnotationSupporter, PredicateData}
 import viper.silicon.utils.ast.{BigAnd, simplifyVariableName}
-import viper.silicon.verifier.{Verifier, VerifierComponent}
 import viper.silicon.utils.{freshSnap, toSf}
-import viper.silver.parser.PType
+import viper.silicon.verifier.{Verifier, VerifierComponent}
+import viper.silicon.{Map, Stack, toMap}
 
+import com.typesafe.scalalogging.Logger
 import scala.annotation.unused
 
 trait FunctionVerificationUnit[SO, SY, AX]
@@ -54,8 +54,8 @@ trait DefaultFunctionVerificationUnitProvider extends VerifierComponent { v: Ver
          with StatefulComponent {
 
     import consumer.{debugOn => _, _}
-    import producer.{debugOn => _, _}
     import evaluator._
+    import producer.{debugOn => _, _}
 
     @unused private var program: ast.Program = _
     /*private*/ var functionData: Map[String, FunctionData] = Map.empty
@@ -307,7 +307,7 @@ trait DefaultFunctionVerificationUnitProvider extends VerifierComponent { v: Ver
               decider.assume(BuiltinEquals(data.formalResult, tBody), debugExp, analysisInfosBody)
               val s2a = if (debugOn) {
                 val tmp = v.finishKeyHeap(s2)
-                v.startKeyHeap(tmp, v.getDebugHeapLabel(tmp).getOrElse(NamedLabel("missingFunctionHeap")), ExhalePost)
+                v.startKeyHeap(tmp, v.getDebugHeapLabel(tmp).getOrElse(MissingLabel), ExhalePost)
               } else s2
               consumes(s2a, posts, false, postconditionViolated, v, analysisInfosPostcondition)((s3, _, _) => {
                 recorders :+= s3.functionRecorder

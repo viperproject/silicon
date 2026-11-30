@@ -7,8 +7,7 @@
 package viper.silicon.resources
 
 import viper.silicon.Map
-import viper.silicon.debugger.DebugExp
-import viper.silicon.debugger.debugger.PreDebugAssumption
+import viper.silicon.debugger.{DebugExp, PreDebugAssumption}
 import viper.silicon.state.terms.Term
 import viper.silicon.state.terms
 import viper.silicon.state.chunks._
@@ -156,9 +155,9 @@ class NonQuantifiedPropertyInterpreter(heap: Iterable[Chunk], verifier: Verifier
         // when interpreting a static or delayed property, look at every ID separately
         val conds = nonQuantifiedChunks.filter(_.resourceID == info.resourceID)
           .groupBy(ch => ch.id).values.map(chs => buildForEach(chs, chunkVariables, body, info))
-        val filteredConds = conds.flatMap(_._2.get.topLevelConjuncts)
-          .filterNot(_.isInstanceOf[ast.TrueLit]).toSeq.distinct
-        (terms.And(conds.map(_._1)), Option.when(withExp)(BigAnd(filteredConds)))
+        val debugExp = Option.when(withExp)(BigAnd(conds.flatMap(_._2.get.topLevelConjuncts)
+          .filterNot(_.isInstanceOf[ast.TrueLit]).toSeq.distinct))
+        (terms.And(conds.map(_._1)), debugExp)
     }
   }
 

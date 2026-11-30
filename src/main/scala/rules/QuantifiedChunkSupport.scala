@@ -18,8 +18,7 @@ import viper.silicon
 import viper.silicon.Config.ExhaleMode
 import viper.silicon.Map
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
-import viper.silicon.debugger.debugger.AnyDebugNode
-import viper.silicon.debugger.{DebugExp, DebugGroup}
+import viper.silicon.debugger.{AnyDebugNode, DebugExp, DebugGroup}
 import viper.silicon.dependencyAnalysis._
 import viper.silicon.interfaces.VerificationResult
 import viper.silicon.logger.records.data.CommentRecord

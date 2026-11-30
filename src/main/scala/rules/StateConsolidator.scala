@@ -126,7 +126,7 @@ class DefaultStateConsolidator(protected val config: Config) extends StateConsol
 
     val alreadyRecording = s.isRecordingHeaps
     val s1 = if (debugOn && !alreadyRecording)
-      v.startKeyHeap(s, v.getDebugHeapLabel(s).getOrElse(NamedLabel("preConsolidateHeapMissing")), StateConsolidation)
+      v.startKeyHeap(s, v.getDebugHeapLabel(s).getOrElse(MissingLabel), StateConsolidation)
     else s
     /* While packaging a wand (s.exhaleExt), the reserve heaps [hUsed, hOps, hLhs, ...] consist of the
      * three heaps that belong to the package operation, followed by the heaps of the surrounding

@@ -15,8 +15,7 @@ import viper.silver.verifier.{ErrorReason, PartialVerificationError, Verificatio
 import viper.silicon
 import viper.silicon.Config.ExhaleMode
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
-import viper.silicon.debugger.DebugExp
-import viper.silicon.debugger.debugger.AnyDebugNode
+import viper.silicon.debugger.{AnyDebugNode, DebugExp}
 import viper.silicon.dependencyAnalysis._
 import viper.silicon.interfaces.{Success, VerificationResult}
 import viper.silicon.resources.{FieldID, PredicateID}

@@ -9,7 +9,7 @@ package viper.silicon.decider
 import viper.silicon.debugger.{DebugAssumptionNode, DebugExp, DebugGroup, DebugImplication, DebugQuantifier}
 import viper.silicon.Stack
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
-import viper.silicon.debugger.debugger.AnyDebugNode
+import viper.silicon.debugger.AnyDebugNode
 import viper.silicon.state.terms._
 import viper.silicon.utils.Counter
 import viper.silicon.verifier.Verifier

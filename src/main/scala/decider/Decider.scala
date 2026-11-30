@@ -6,10 +6,6 @@
 
 package viper.silicon.decider
 
-import scala.collection.immutable.HashSet
-import scala.collection.mutable
-import scala.reflect.{ClassTag, classTag}
-
 import viper.silver.ast
 import viper.silver.ast.{Exp, LocalVarWithVersion, NoPosition}
 import viper.silver.components.StatefulComponent
@@ -18,11 +14,9 @@ import viper.silver.reporter.{ConfigurationConfirmation, InternalWarningMessage}
 import viper.silver.utility.Common.OptionOps
 import viper.silver.verifier.{DependencyNotFoundError, Model}
 
-import com.typesafe.scalalogging.Logger
 import viper.silicon._
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
-import viper.silicon.debugger.debugger.{AnyDebugNode, PreDebugAssumption, PreDebugGroup}
-import viper.silicon.debugger.{DebugExp, DebugGroup, DebugGroupNode}
+import viper.silicon.debugger._
 import viper.silicon.dependencyAnalysis._
 import viper.silicon.interfaces._
 import viper.silicon.interfaces.decider._
@@ -31,6 +25,11 @@ import viper.silicon.state._
 import viper.silicon.state.terms._
 import viper.silicon.utils.ast.{extractPTypeFromExp, simplifyVariableName}
 import viper.silicon.verifier.{Verifier, VerifierComponent}
+
+import com.typesafe.scalalogging.Logger
+import scala.collection.immutable.HashSet
+import scala.collection.mutable
+import scala.reflect.{ClassTag, classTag}
 
 /*
  * Interfaces
@@ -536,11 +535,6 @@ trait DefaultDeciderProvider extends VerifierComponent { this: Verifier =>
       case True => true
       // case eq: BuiltinEquals => eq.p0 == eq.p1 /* WARNING: Blocking trivial equalities might hinder axiom triggering. */
       case _ if pcs.assumptions contains t => true
-      /* Path conditions store only the top-level conjuncts of an assumption (see PathConditions.add),
-       * so a conjunction is known once all of its conjuncts are. */
-      case and: And =>
-        val assumptions = pcs.assumptions
-        and.topLevelConjuncts.forall(assumptions.contains)
       case q: Quantification if q.body == True => true
       case and: And => and.ts.forall(isKnownToBeTrue)
       case _ => false

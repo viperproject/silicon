@@ -18,8 +18,7 @@ import viper.silver.verifier.{CounterexampleTransformer, PartialVerificationErro
 import viper.silicon
 import viper.silicon.Config.JoinMode
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
-import viper.silicon.debugger.debugger.AnyDebugNode
-import viper.silicon.debugger.{DebugExp, DebugGroup, DebugPrecondition}
+import viper.silicon.debugger.{AnyDebugNode, DebugExp, DebugGroup, DebugPrecondition}
 import viper.silicon.dependencyAnalysis.AnalysisInfos
 import viper.silicon.interfaces._
 import viper.silicon.logger.records.data.{CondExpRecord, EvaluateRecord, ImpliesRecord}

@@ -12,8 +12,7 @@ import viper.silver.utility.Common.OptionOps
 import viper.silver.verifier._
 
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
-import viper.silicon.debugger.debugger.AnyDebugNode
-import viper.silicon.debugger.{DebugAxiom, DebugExp}
+import viper.silicon.debugger.{AnyDebugNode, DebugAxiom, DebugExp}
 import viper.silicon.dependencyAnalysis.graphInterpretation.IntraproceduralGraphResult
 import viper.silicon.reporting._
 import viper.silicon.state.chunks.Chunk
