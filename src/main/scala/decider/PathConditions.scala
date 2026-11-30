@@ -6,9 +6,10 @@
 
 package viper.silicon.decider
 
-import viper.silicon.debugger.DebugExp
+import viper.silicon.debugger.{DebugAssumptionNode, DebugExp, DebugGroup, DebugImplication, DebugQuantifier}
 import viper.silicon.Stack
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
+import viper.silicon.debugger.AnyDebugNode
 import viper.silicon.state.terms._
 import viper.silicon.utils.Counter
 import viper.silicon.verifier.Verifier
@@ -27,9 +28,9 @@ trait RecordedPathConditions {
   def branchConditions: Stack[Term]
   def branchConditionExps: Stack[(ast.Exp, Option[ast.Exp])]
   def assumptions: InsertionOrderedSet[Term]
-  def assumptionExps: InsertionOrderedSet[DebugExp]
+  def assumptionExps: InsertionOrderedSet[AnyDebugNode]
   def definingAssumptions: InsertionOrderedSet[Term]
-  def definingAssumptionExps: InsertionOrderedSet[DebugExp]
+  def definingAssumptionExps: InsertionOrderedSet[AnyDebugNode]
   def declarations: InsertionOrderedSet[Decl]
   def analysisLabels: InsertionOrderedSet[Term]
   def infeasibilityNodeId: Option[Int]
@@ -45,7 +46,7 @@ trait RecordedPathConditions {
 
   def conditionalized: Seq[Term]
 
-  def conditionalizedExp: Seq[DebugExp]
+  def conditionalizedExp: Seq[AnyDebugNode]
 
   def quantified(quantifier: Quantifier,
                  qvars: Seq[Var],
@@ -63,7 +64,7 @@ trait RecordedPathConditions {
                     name: String,
                     isGlobal: Boolean,
                     ignore: Term /* TODO: Hack, implement properly, see quantified above */)
-  : (InsertionOrderedSet[DebugExp], InsertionOrderedSet[DebugExp])
+  : (InsertionOrderedSet[AnyDebugNode], InsertionOrderedSet[AnyDebugNode])
 }
 
 trait PathConditionStack extends RecordedPathConditions {
@@ -83,7 +84,7 @@ trait PathConditionStack extends RecordedPathConditions {
   def startDebugSubExp(): Unit
   def finishDebugSubExp(description : String): Unit
 
-  def addDebugExp(e: DebugExp): Unit
+  def addDebugNode(e: AnyDebugNode): Unit
 
   def addNonGlobalDebugExp(assumptionDebugExp: DebugExp) : Unit
   def addGlobalDebugExp(assumptionDebugExp: DebugExp) : Unit
@@ -106,12 +107,12 @@ private class PathConditionStackLayer
   private var _infeasibilityNodeId: Option[Int] = None
   private var _globalAssumptions: InsertionOrderedSet[Term] = InsertionOrderedSet.empty
   private var _nonGlobalAssumptions: InsertionOrderedSet[Term] = InsertionOrderedSet.empty
-  private var _globalAssumptionDebugExps: InsertionOrderedSet[DebugExp] = InsertionOrderedSet.empty
-  private var _nonGlobalAssumptionDebugExps: InsertionOrderedSet[DebugExp] = InsertionOrderedSet.empty
+  private var _globalAssumptionDebugExps: InsertionOrderedSet[AnyDebugNode] = InsertionOrderedSet.empty
+  private var _nonGlobalAssumptionDebugExps: InsertionOrderedSet[AnyDebugNode] = InsertionOrderedSet.empty
   private var _globalDefiningAssumptions: InsertionOrderedSet[Term] = InsertionOrderedSet.empty
   private var _nonGlobalDefiningAssumptions: InsertionOrderedSet[Term] = InsertionOrderedSet.empty
-  private var _globalDefiningAssumptionDebugExps: InsertionOrderedSet[DebugExp] = InsertionOrderedSet.empty
-  private var _nonGlobalDefiningAssumptionDebugExps: InsertionOrderedSet[DebugExp] = InsertionOrderedSet.empty
+  private var _globalDefiningAssumptionDebugExps: InsertionOrderedSet[AnyDebugNode] = InsertionOrderedSet.empty
+  private var _nonGlobalDefiningAssumptionDebugExps: InsertionOrderedSet[AnyDebugNode] = InsertionOrderedSet.empty
   private var _declarations: InsertionOrderedSet[Decl] = InsertionOrderedSet.empty
   private var _analysisLabels: InsertionOrderedSet[Term] = InsertionOrderedSet.empty
   private var _branchConditionNodeId: Option[Int] = None
@@ -126,12 +127,12 @@ private class PathConditionStackLayer
   def globalDefiningAssumptions: InsertionOrderedSet[Term] = _globalDefiningAssumptions
   def nonGlobalDefiningAssumptions: InsertionOrderedSet[Term] = _nonGlobalDefiningAssumptions
   def nonGlobalAssumptions: InsertionOrderedSet[Term] = _nonGlobalAssumptions
-  def globalAssumptionDebugExps: InsertionOrderedSet[DebugExp] = _globalAssumptionDebugExps
-  def globalDefiningAssumptionDebugExps: InsertionOrderedSet[DebugExp] = _globalDefiningAssumptionDebugExps
-  def nonGlobalDefiningAssumptionDebugExps: InsertionOrderedSet[DebugExp] = _nonGlobalDefiningAssumptionDebugExps
+  def globalAssumptionDebugExps: InsertionOrderedSet[AnyDebugNode] = _globalAssumptionDebugExps
+  def globalDefiningAssumptionDebugExps: InsertionOrderedSet[AnyDebugNode] = _globalDefiningAssumptionDebugExps
+  def nonGlobalDefiningAssumptionDebugExps: InsertionOrderedSet[AnyDebugNode] = _nonGlobalDefiningAssumptionDebugExps
   /* Only the debug expressions that have been finalised in this layer; see openDebugExps for the
    * (not yet finished) contents of debugExpStack. */
-  def nonGlobalAssumptionDebugExps: InsertionOrderedSet[DebugExp] = _nonGlobalAssumptionDebugExps
+  def nonGlobalAssumptionDebugExps: InsertionOrderedSet[AnyDebugNode] = _nonGlobalAssumptionDebugExps
   def declarations: InsertionOrderedSet[Decl] = _declarations
   def analysisLabels: InsertionOrderedSet[Term] = _analysisLabels
   def assumptionsWithNodeIds: Seq[(Term, Option[Int])] =
@@ -150,7 +151,7 @@ private class PathConditionStackLayer
   }
 
   def assumptions: InsertionOrderedSet[Term] = globalAssumptions ++ nonGlobalAssumptions
-  def assumptionDebugExps:  InsertionOrderedSet[DebugExp] = globalAssumptionDebugExps ++ nonGlobalAssumptionDebugExps
+  def assumptionDebugExps:  InsertionOrderedSet[AnyDebugNode] = globalAssumptionDebugExps ++ nonGlobalAssumptionDebugExps
 
   def pathConditions: InsertionOrderedSet[Term] = assumptions ++ branchCondition
 
@@ -160,13 +161,13 @@ private class PathConditionStackLayer
    * layer starts with a copy of its parent's stack. The copied entries are recorded in
    * inheritedDebugExps, such that each open debug expression is reported only by the layer that added it.
    */
-  var debugExpStack : Stack[InsertionOrderedSet[DebugExp]] = Stack.empty
-  var inheritedDebugExps: InsertionOrderedSet[DebugExp] = InsertionOrderedSet.empty
+  var debugExpStack : Stack[InsertionOrderedSet[AnyDebugNode]] = Stack.empty
+  var inheritedDebugExps: InsertionOrderedSet[AnyDebugNode] = InsertionOrderedSet.empty
 
   /* The open (unfinished) debug expressions added in this layer that are still open in the layer stillOpenIn
    * (usually the top-most layer). Expressions that have since been finished in a higher layer are
    * reported there, as children of the finished expression. */
-  def openDebugExps(stillOpenIn: InsertionOrderedSet[DebugExp]): InsertionOrderedSet[DebugExp] = {
+  def openDebugExps(stillOpenIn: InsertionOrderedSet[AnyDebugNode]): InsertionOrderedSet[AnyDebugNode] = {
     if (debugExpStack.isEmpty) InsertionOrderedSet.empty
     else InsertionOrderedSet(debugExpStack.flatten.filter(e => !inheritedDebugExps.contains(e) && stillOpenIn.contains(e)))
   }
@@ -236,19 +237,19 @@ private class PathConditionStackLayer
     if (recordsNodeIds) _globalAssumptionsWithNodeIds :+= (assumption, nodeId)
   }
 
-  def addNonGlobalDebugExp(debugExp : DebugExp): Unit = {
+  def addNonGlobalDebugExp(debugExp: AnyDebugNode): Unit = {
     _nonGlobalAssumptionDebugExps += debugExp
   }
 
-  def addGlobalDebugExp(debugExp: DebugExp): Unit = {
+  def addGlobalDebugExp(debugExp: AnyDebugNode): Unit = {
     _globalAssumptionDebugExps += debugExp
   }
 
   def startDebugSubExp(): Unit = {
-    debugExpStack = InsertionOrderedSet[DebugExp]().empty +: debugExpStack
+    debugExpStack = InsertionOrderedSet[AnyDebugNode]().empty +: debugExpStack
   }
 
-  private def popDebugSubExp(): InsertionOrderedSet[DebugExp] = {
+  private def popDebugSubExp(): InsertionOrderedSet[AnyDebugNode] = {
     val res = debugExpStack.head
     debugExpStack = debugExpStack.tail
     res
@@ -256,13 +257,10 @@ private class PathConditionStackLayer
 
   def finishDebugSubExp(description: String): Unit = {
     val children = popDebugSubExp()
-    if (children.nonEmpty) {
-      val debugExp = DebugExp.createInstance(description = description, children = children)
-      addDebugExp(debugExp)
-    }
+    if (children.nonEmpty) addDebugExp(DebugGroup(description, children))
   }
 
-  def addDebugExp(e: DebugExp): Unit = {
+  def addDebugExp(e: AnyDebugNode): Unit = {
     if (e.isGlobal) {
       addGlobalDebugExp(e)
     } else {
@@ -324,20 +322,20 @@ private trait LayeredPathConditionStackLike {
 
   /* The non-global debug expressions of each layer, including the still-open sub-expressions that were
    * added in that layer. */
-  protected def nonGlobalDebugExps(layers: Stack[PathConditionStackLayer]): Stack[InsertionOrderedSet[DebugExp]] = {
+  protected def nonGlobalDebugExps(layers: Stack[PathConditionStackLayer]): Stack[InsertionOrderedSet[AnyDebugNode]] = {
     val stillOpen = layers.headOption match {
       case Some(top) if top.debugExpStack.nonEmpty => InsertionOrderedSet(top.debugExpStack.flatten)
-      case _ => InsertionOrderedSet.empty[DebugExp]
+      case _ => InsertionOrderedSet.empty[AnyDebugNode]
     }
     layers.map(layer => layer.nonGlobalAssumptionDebugExps ++ layer.openDebugExps(stillOpen))
   }
 
-  protected def assumptionExps(layers: Stack[PathConditionStackLayer]): InsertionOrderedSet[DebugExp] =
+  protected def assumptionExps(layers: Stack[PathConditionStackLayer]): InsertionOrderedSet[AnyDebugNode] =
     InsertionOrderedSet(layers.flatMap(_.globalAssumptionDebugExps) ++ nonGlobalDebugExps(layers).flatten) // Note: Performance?
   protected def definingAssumptions(layers: Stack[PathConditionStackLayer]): InsertionOrderedSet[Term] =
     InsertionOrderedSet(layers.flatMap(_.globalDefiningAssumptions) ++ layers.flatMap(_.nonGlobalDefiningAssumptions)) // Note: Performance?
 
-  protected def definingAssumptionExps(layers: Stack[PathConditionStackLayer]): InsertionOrderedSet[DebugExp] =
+  protected def definingAssumptionExps(layers: Stack[PathConditionStackLayer]): InsertionOrderedSet[AnyDebugNode] =
     InsertionOrderedSet(layers.flatMap(_.globalDefiningAssumptionDebugExps) ++ layers.flatMap(_.nonGlobalDefiningAssumptionDebugExps))
 
   protected def declarations(layers: Stack[PathConditionStackLayer]): InsertionOrderedSet[Decl] =
@@ -381,9 +379,9 @@ private trait LayeredPathConditionStackLike {
     unconditionalTerms ++ conditionalTerms
   }
 
-  protected def conditionalizedExp(layers: Stack[PathConditionStackLayer]): Seq[DebugExp] = {
-    var unconditionalTerms = Vector.empty[DebugExp]
-    var conditionalTerms = Vector.empty[DebugExp]
+  protected def conditionalizedExp(layers: Stack[PathConditionStackLayer]): Seq[AnyDebugNode] = {
+    var unconditionalTerms = Vector.empty[AnyDebugNode]
+    var conditionalTerms = Vector.empty[AnyDebugNode]
     var implicationLHS: Term = True
     var implicationLHSExp: ast.Exp = ast.TrueLit()()
     var implicationLHSExpNew: ast.Exp = ast.TrueLit()()
@@ -401,12 +399,22 @@ private trait LayeredPathConditionStackLike {
         case None =>
       }
 
-      if (layerNonGlobals.nonEmpty && !implicationLHSExp.equals(TrueLit()())) {
-        conditionalTerms :+= DebugExp.createImplicationInstance(None, Some(implicationLHSExp), Some(implicationLHSExpNew),
-          Some(implicationLHS), false, layerNonGlobals)
-      } else {
-        conditionalTerms ++= layerNonGlobals
+      // Remove the branch condition itself, which would be c => c.
+      val layerConditionals = layer.branchCondition match {
+        case Some(bc) => layerNonGlobals.filterNot {
+          case a: DebugAssumptionNode[_] => a.term == bc
+          case _ => false
+        }
+        case None => layerNonGlobals
       }
+
+      // The implication records the term that conditionalized assumes for this layer
+      if (layerConditionals.nonEmpty && !implicationLHSExp.equals(TrueLit()()))
+        conditionalTerms :+= DebugImplication(None, false, implicationLHS,
+          Some(implicationLHSExp), Some(implicationLHSExpNew), layerConditionals,
+          InsertionOrderedSet(Implies(implicationLHS, And(layer.nonGlobalAssumptions))))
+      else
+        conditionalTerms ++= layerConditionals
     }
 
     unconditionalTerms ++ conditionalTerms
@@ -471,36 +479,42 @@ private trait LayeredPathConditionStackLike {
                     name: String,
                     isGlobal: Boolean,
                     ignore: Term )
-                    : (InsertionOrderedSet[DebugExp], InsertionOrderedSet[DebugExp]) = {
-    var globals = InsertionOrderedSet.empty[DebugExp]
-    var nonGlobals = InsertionOrderedSet.empty[DebugExp]
+                    : (InsertionOrderedSet[AnyDebugNode], InsertionOrderedSet[AnyDebugNode]) = {
+    var globals = InsertionOrderedSet.empty[AnyDebugNode]
+    var nonGlobals = InsertionOrderedSet.empty[AnyDebugNode]
 
     /* As in quantified: a layer's assumptions are guarded by the branch conditions of all layers below it, too. */
     val cumulativeConditions: Seq[Vector[PathConditionStackLayer]] =
       layers.scanRight(Vector.empty[PathConditionStackLayer])((layer, outer) =>
         if (layer.branchConditionExp.isDefined) outer :+ layer else outer).init
 
-    for (((layer, layerNonGlobals), conditionLayers) <- layers.zip(nonGlobalDebugExps(layers)).zip(cumulativeConditions)) {
+    // The quantifications that quantified creates, one per layer, which the debug nodes record as their terms
+    val (_, layerQuantifications) = quantified(layers, quantifier, tQvars, tTriggers, name, isGlobal, ignore)
+
+    for ((((layer, layerNonGlobals), conditionLayers), quantification) <-
+           layers.zip(nonGlobalDebugExps(layers)).zip(cumulativeConditions).zip(layerQuantifications)) {
       globals ++= layer.globalAssumptionDebugExps
 
         if (conditionLayers.nonEmpty){
           val nonTrivial = conditionLayers.filterNot(_.branchConditionExp.get._1.equals(ast.TrueLit()()))
-          var quantBody: InsertionOrderedSet[DebugExp] = InsertionOrderedSet.empty
+          var quantBody: InsertionOrderedSet[AnyDebugNode] = InsertionOrderedSet.empty
           if (nonTrivial.isEmpty) {
             quantBody = layerNonGlobals
           } else {
-            quantBody = InsertionOrderedSet(DebugExp.createImplicationInstance(description = None,
+            quantBody = InsertionOrderedSet(DebugImplication(description = None, isInternal = false,
+              condTerm = And(nonTrivial.map(_.branchCondition.get)),
               originalExp = Some(viper.silicon.utils.ast.BigAnd(nonTrivial.map(_.branchConditionExp.get._1))),
               finalExp = Some(viper.silicon.utils.ast.BigAnd(nonTrivial.map(_.branchConditionExp.get._2.get))),
-              term = Some(And(nonTrivial.map(_.branchCondition.get))), isInternal_ = false,
-              children = layerNonGlobals))
+              children = layerNonGlobals,
+              assumptionTerms = InsertionOrderedSet(quantification.body)))
           }
 
-          val quantDebugExp = DebugExp.createQuantifiedInstance(description=None, isInternal_ = false,
-            children = InsertionOrderedSet(quantBody), quantifier = quantifier.toString, qvars = qvars, tQvars = tQvars, triggers = triggers, tTriggers = tTriggers)
+          val quantDebugExp = DebugQuantifier(description = None, isInternal = false, quantifier, qvars, tQvars,
+            triggers, tTriggers, InsertionOrderedSet(quantBody), InsertionOrderedSet(quantification))
           nonGlobals += quantDebugExp
         } else {
-          nonGlobals += DebugExp.createInstance("quantifiedExp", layerNonGlobals)
+          nonGlobals += DebugQuantifier(Some("quantifiedExp"), isInternal = false, quantifier, qvars, tQvars,
+            triggers, tTriggers, layerNonGlobals, InsertionOrderedSet(quantification))
         }
     }
 
@@ -515,9 +529,9 @@ private class DefaultRecordedPathConditions(from: Stack[PathConditionStackLayer]
   val branchConditions: Stack[Term] = branchConditions(from)
   val branchConditionExps: Stack[(ast.Exp, Option[ast.Exp])] = branchConditionExps(from)
   val assumptions: InsertionOrderedSet[Term] = assumptions(from)
-  val assumptionExps: InsertionOrderedSet[DebugExp] = assumptionExps(from)
+  val assumptionExps: InsertionOrderedSet[AnyDebugNode] = assumptionExps(from)
   val definingAssumptions: InsertionOrderedSet[Term] = definingAssumptions(from)
-  val definingAssumptionExps: InsertionOrderedSet[DebugExp] = definingAssumptionExps(from)
+  val definingAssumptionExps: InsertionOrderedSet[AnyDebugNode] = definingAssumptionExps(from)
   val declarations: InsertionOrderedSet[Decl] = declarations(from)
   val analysisLabels: InsertionOrderedSet[Term] = analysisLabels(from)
   val infeasibilityNodeId: Option[Int] = infeasibilityNodeId(from)
@@ -529,7 +543,7 @@ private class DefaultRecordedPathConditions(from: Stack[PathConditionStackLayer]
   def contains(assumption: Term): Boolean = contains(from, assumption)
 
   val conditionalized: Seq[Term] = conditionalized(from)
-  lazy val conditionalizedExp: Seq[DebugExp] = conditionalizedExp(from)
+  lazy val conditionalizedExp: Seq[AnyDebugNode] = conditionalizedExp(from)
 
   def definitionsOnly(): RecordedPathConditions = {
     new DefaultRecordedPathConditions(from.map(_.definitionsOnly))
@@ -554,8 +568,7 @@ private class DefaultRecordedPathConditions(from: Stack[PathConditionStackLayer]
                     name: String,
                     isGlobal: Boolean,
                     ignore: Term)
-                    : (InsertionOrderedSet[DebugExp], InsertionOrderedSet[DebugExp]) = {
-
+                    : (InsertionOrderedSet[AnyDebugNode], InsertionOrderedSet[AnyDebugNode]) = {
     quantifiedExp(from, quantifier, qvars, tQvars, triggers, tTriggers, name, isGlobal, ignore)
   }
 }
@@ -602,7 +615,7 @@ private[decider] class LayeredPathConditionStack
     layers.head.finishDebugSubExp(description)
   }
 
-  def addDebugExp(e: DebugExp): Unit = {
+  def addDebugNode(e: AnyDebugNode): Unit = {
     layers.head.addDebugExp(e)
   }
 
@@ -702,9 +715,9 @@ private[decider] class LayeredPathConditionStack
 
   def assumptions: InsertionOrderedSet[Term] = allAssumptions
 
-  def assumptionExps: InsertionOrderedSet[DebugExp] = assumptionExps(layers)
+  def assumptionExps: InsertionOrderedSet[AnyDebugNode] = assumptionExps(layers)
 
-  override def definingAssumptionExps: InsertionOrderedSet[DebugExp] = InsertionOrderedSet(layers.flatMap(_.globalDefiningAssumptionDebugExps) ++ layers.flatMap(_.nonGlobalDefiningAssumptionDebugExps))
+  override def definingAssumptionExps: InsertionOrderedSet[AnyDebugNode] = InsertionOrderedSet(layers.flatMap(_.globalDefiningAssumptionDebugExps) ++ layers.flatMap(_.nonGlobalDefiningAssumptionDebugExps))
 
   def declarations: InsertionOrderedSet[Decl] =
     InsertionOrderedSet(layers.flatMap(_.declarations)) // Note: Performance?
@@ -724,7 +737,7 @@ private[decider] class LayeredPathConditionStack
 
   def conditionalized: Seq[Term] = conditionalized(layers)
 
-  def conditionalizedExp: Seq[DebugExp] = conditionalizedExp(layers)
+  def conditionalizedExp: Seq[AnyDebugNode] = conditionalizedExp(layers)
 
   def quantified(quantifier: Quantifier,
                  qvars: Seq[Var],
@@ -733,7 +746,6 @@ private[decider] class LayeredPathConditionStack
                  isGlobal: Boolean,
                  ignore: Term)
                 : (Seq[Term], Seq[Quantification]) = {
-
     quantified(layers, quantifier, qvars, triggers, name, isGlobal, ignore)
   }
 
@@ -745,8 +757,7 @@ private[decider] class LayeredPathConditionStack
                     name: String,
                     isGlobal: Boolean,
                     ignore: Term)
-  : (InsertionOrderedSet[DebugExp], InsertionOrderedSet[DebugExp]) = {
-
+                    : (InsertionOrderedSet[AnyDebugNode], InsertionOrderedSet[AnyDebugNode]) = {
     quantifiedExp(layers, quantifier, qvars, tQvars, triggers, tTriggers, name, isGlobal, ignore)
   }
 

@@ -2,34 +2,34 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// Copyright (c) 2011-2025 ETH Zurich.
+// Copyright (c) 2011-2026 ETH Zurich.
 
 package viper.silicon.rules
+
+import viper.silver.ast
+import viper.silver.dependencyAnalysis.{DependencyAnalysisSourceInfo, OriginType, SimpleDependencyAnalysisMerge}
+import viper.silver.parser.PUnknown
+import viper.silver.verifier.reasons.{InsufficientPermission, MagicWandChunkNotFound}
+import viper.silver.verifier.{ErrorReason, PartialVerificationError, VerificationError}
 
 import viper.silicon
 import viper.silicon.Config.ExhaleMode
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
-import viper.silicon.debugger.DebugExp
+import viper.silicon.debugger.{AnyDebugNode, DebugExp}
 import viper.silicon.dependencyAnalysis._
 import viper.silicon.interfaces.{Success, VerificationResult}
 import viper.silicon.resources.{FieldID, PredicateID}
 import viper.silicon.rules.havocSupporter.{HavocHelperData, HavocOneData, HavocallData}
 import viper.silicon.rules.quantifiedChunkSupporter.freshSnapshotMap
+import viper.silicon.state._
+import viper.silicon.state.chunks._
 import viper.silicon.state.terms._
 import viper.silicon.state.terms.perms.IsPositive
 import viper.silicon.state.terms.predef.{`?r`, `?s`}
-import viper.silicon.state._
-import viper.silicon.state.chunks._
 import viper.silicon.supporters.functions.{FunctionRecorder, NoopFunctionRecorder}
 import viper.silicon.utils.ast.{BigAnd, replaceVarsInExp}
 import viper.silicon.utils.{freshSnap, toSf}
 import viper.silicon.verifier.Verifier
-import viper.silver.ast
-import viper.silver.dependencyAnalysis.{OriginType, DependencyAnalysisSourceInfo, SimpleDependencyAnalysisMerge}
-import viper.silver.parser.PUnknown
-import viper.silver.verifier.reasons.{InsufficientPermission, MagicWandChunkNotFound}
-import viper.silver.verifier.{ErrorReason, PartialVerificationError, VerificationError}
-
 
 trait HeapSupportRules extends SymbolicExecutionRules {
 
@@ -167,8 +167,8 @@ trait HeapSupportRules extends SymbolicExecutionRules {
                         tTriggers: Seq[Trigger],
                         auxGlobals: Seq[Term],
                         auxNonGlobals: Seq[Quantification],
-                        auxGlobalsExp: Option[InsertionOrderedSet[DebugExp]],
-                        auxNonGlobalsExp: Option[InsertionOrderedSet[DebugExp]],
+                        auxGlobalsExp: Option[InsertionOrderedSet[AnyDebugNode]],
+                        auxNonGlobalsExp: Option[InsertionOrderedSet[AnyDebugNode]],
                         tCond: Term,
                         eCond: Option[ast.Exp],
                         tArgs: Seq[Term],
@@ -211,8 +211,8 @@ trait HeapSupportRules extends SymbolicExecutionRules {
                         tTriggers: Seq[Trigger],
                         auxGlobals: Seq[Term],
                         auxNonGlobals: Seq[Quantification],
-                        auxGlobalsExp: Option[InsertionOrderedSet[DebugExp]],
-                        auxNonGlobalsExp: Option[InsertionOrderedSet[DebugExp]],
+                        auxGlobalsExp: Option[InsertionOrderedSet[AnyDebugNode]],
+                        auxNonGlobalsExp: Option[InsertionOrderedSet[AnyDebugNode]],
                         tCond: Term,
                         eCond: Option[ast.Exp],
                         tArgs: Seq[Term],
@@ -298,13 +298,13 @@ class DefaultHeapSupportRules extends HeapSupportRules {
             val h3 = Heap(remainingChunks ++ untouchedChunks ++ otherChunks)
             val (sm, smValueDef) = quantifiedChunkSupporter.singletonSnapshotMap(s3, field, Seq(tRcvr), tRhs, v1)
             v1.decider.prover.comment("Definitional axioms for singleton-FVF's value")
-            val debugExp = Option.when(debugOn)(DebugExp.createInstance("Definitional axioms for singleton-FVF's value", isInternal_ = true))
+            val debugExp = Option.when(debugOn)(DebugExp.awaitTerm("Definitional axioms for singleton-FVF's value", isInternal = true))
             v1.decider.assumeDefinition(smValueDef, debugExp, analysisInfos)
             val ch = quantifiedChunkSupporter.createSingletonQuantifiedChunk(Seq(`?r`), Option.when(debugOn)(Seq(ast.LocalVarDecl("r", ast.Ref)(ass.pos, ass.info, ass.errT))),
               field, Seq(tRcvr), Option.when(debugOn)(Seq(eRcvrNew.get)), FullPerm, Option.when(debugOn)(ast.FullPerm()(ass.pos, ass.info,
                 ass.errT)), sm, newTag, s1.program, v, lhsSourceInfos.overrideDependencyType(OriginType.Internal).forChunk)
             if (s3.heapDependentTriggers.contains(field)) {
-              val debugExp2 = Option.when(debugOn)(DebugExp.createInstance(s"FieldTrigger(${eRcvrNew.toString}.${field.name})"))
+              val debugExp2 = Option.when(debugOn)(DebugExp.awaitTerm(s"FieldTrigger(${eRcvrNew.toString()}.${field.name})", isInternal = true))
               v1.decider.assume(FieldTrigger(field.name, sm, tRcvr), debugExp2, lhsSourceInfos.overrideDependencyType(OriginType.Trigger))
             }
             val s4 = s3.copy(h = h3 + ch)
@@ -384,7 +384,7 @@ class DefaultHeapSupportRules extends HeapSupportRules {
                 case p: ast.Predicate => p.name
                 case w: ast.MagicWand => MagicWandIdentifier(w, s2.program).toString
               }
-              DebugExp.createInstance(s"Resource trigger(${name}($argsString))", isInternal_ = true)
+              DebugExp.awaitTerm(s"Resource trigger(${name}($argsString))", isInternal = true)
             }), analysisInfos.overrideDependencyType(OriginType.Trigger))
           }
 
@@ -394,8 +394,11 @@ class DefaultHeapSupportRules extends HeapSupportRules {
             case _: ast.Field =>
               v.decider.prover.comment(s"perm($resAcc)  ~~>  assume upper permission bound")
               val debugLabel = v.getDebugOldLabel(s2, resAcc.pos, Some(h))
-              val exp = Option.when(debugOn)(ast.PermLeCmp(ast.DebugLabelledOld(ast.CurrentPerm(resAcc)(), debugLabel)(), ast.FullPerm()())())
-              v.decider.assume(PermAtMost(currentPermAmount, FullPerm), exp, exp.map(s2.substituteVarsInExp(_)),                 analysisInfos.overrideDependencyType(OriginType.Internal))
+              val debugExp = Option.when(debugOn) {
+                val exp = ast.PermLeCmp(ast.DebugLabelledOld(ast.CurrentPerm(resAcc)(), debugLabel)(), ast.FullPerm()())()
+                DebugExp.awaitTerm("Permission upper bound", exp, s2.substituteVarsInExp(exp), isInternal = false) }
+              v.decider.assume(PermAtMost(currentPermAmount, FullPerm), debugExp,
+                analysisInfos.overrideDependencyType(OriginType.Internal))
             case _ =>
           }
 
@@ -442,10 +445,10 @@ class DefaultHeapSupportRules extends HeapSupportRules {
            * quantifier in whose body field 'fa.field' was accessed)
            * which is protected by a trigger term that we currently don't have.
            */
-          v.decider.assume(And(fvfDef.valueDefinitions), Option.when(debugOn)(DebugExp.createInstance("Value definitions", isInternal_ = true)), analysisInfos.overrideDependencyType(OriginType.Internal))
+          v.decider.assume(And(fvfDef.valueDefinitions), Option.when(debugOn)(DebugExp.awaitTerm("Value definitions", isInternal = true)), analysisInfos.overrideDependencyType(OriginType.Internal))
           if (s.heapDependentTriggers.contains(fa.field)) {
             val trigger = FieldTrigger(fa.field.name, fvfDef.sm, tRcvr)
-            val triggerExp = Option.when(debugOn)(DebugExp.createInstance(s"FieldTrigger(${eRcvr.toString()}.${fa.field.name})"))
+            val triggerExp = Option.when(debugOn)(DebugExp.awaitTerm(s"FieldTrigger(${eRcvr.toString()}.${fa.field.name})", isInternal = true))
             v.decider.assume(trigger, triggerExp, analysisInfos.overrideDependencyType(OriginType.Trigger))
           }
           if (s.triggerExp) {
@@ -493,7 +496,7 @@ class DefaultHeapSupportRules extends HeapSupportRules {
           }
           if (s2.heapDependentTriggers.contains(fa.field)) {
             val trigger = FieldTrigger(fa.field.name, sm, tRcvr)
-            val triggerExp = Option.when(debugOn)(DebugExp.createInstance(s"FieldTrigger(${eRcvr.toString()}.${fa.field.name})"))
+            val triggerExp = Option.when(debugOn)(DebugExp.awaitTerm(s"FieldTrigger(${eRcvr.toString()}.${fa.field.name})", isInternal = true))
             v.decider.assume(trigger, triggerExp, analysisInfos.overrideDependencyType(OriginType.Trigger))
           }
           val (permCheck, permCheckExp, s3) =
@@ -559,8 +562,7 @@ class DefaultHeapSupportRules extends HeapSupportRules {
         quantifiedChunkSupporter.summarisingSnapshotMap(
           s, resource, tFormalArgs, relevantChunks, v)
       val eArgsStr = eArgs.mkString(", ")
-      val debugExp = Option.when(debugOn)(DebugExp.createInstance(Some(s"Resource trigger(${name}($eArgsStr))"), Some(resAcc),
-        Some(resAcc), None, isInternal_ = true, InsertionOrderedSet.empty))
+      val debugExp = Option.when(debugOn)(DebugExp.awaitTerm(s"Resource trigger(${name}($eArgsStr))", resAcc, resAcc, isInternal = true))
       v.decider.assume(trigger(smDef1.sm), debugExp, analysisInfos.overrideDependencyType(OriginType.Trigger))
       s.copy(smCache = smCache1, functionRecorder = s.functionRecorder.recordFvfAndDomain(smDef1))
     } else {
@@ -581,11 +583,11 @@ class DefaultHeapSupportRules extends HeapSupportRules {
       // The singleton snapshot map maps the wand's arguments to its magic wand snap function.
       val (sm, smValueDef) = quantifiedChunkSupporter.singletonSnapshotMap(s, wand, tArgs, snapshot.mwsf, v)
       v.decider.prover.comment("Definitional axioms for singleton-SM's value")
-      val debugExp = Option.when(debugOn)(DebugExp.createInstance("Definitional axioms for singleton-SM's value", true))
+      val debugExp = Option.when(debugOn)(DebugExp.awaitTerm("Definitional axioms for singleton-SM's value", isInternal = true))
       v.decider.assumeDefinition(smValueDef, debugExp, analysisInfos)
       val chunk = quantifiedChunkSupporter.createSingletonQuantifiedChunk(formalVars, formalVarExps, wand, tArgs,
         eArgs, FullPerm, Option.when(debugOn)(ast.FullPerm()()), sm, None, s.program, v, analysisInfos.forChunk)
-      (chunk, Seq(smValueDef), Option.when(debugOn)(Seq(debugExp.get)))
+      (chunk, Seq(smValueDef), Option.when(debugOn)(Seq(debugExp.get(smValueDef))))
     } else {
       val chunk = v.chunkFactory.createMagicWandChunk(MagicWandIdentifier(wand, s.program), s.g.values, tArgs, eArgs, snapshot, FullPerm,
         Option.when(debugOn)(ast.FullPerm()(wand.pos, wand.info, wand.errT)), None, analysisInfos.forChunk)
@@ -637,7 +639,7 @@ class DefaultHeapSupportRules extends HeapSupportRules {
                 && !Verifier.config.disableFunctionUnfoldTrigger()) {
                 val predicate = resource.asInstanceOf[ast.Predicate]
                 val argsString = eArgs.mkString(", ")
-                val debugExp = Option.when(debugOn)(DebugExp.createInstance(s"PredicateTrigger(${predicate.name}($argsString))", isInternal_ = true))
+                val debugExp = Option.when(debugOn)(DebugExp.awaitTerm(s"PredicateTrigger(${predicate.name}($argsString))", isInternal = true))
                 v2.decider.assume(App(s2.predicateData(predicate.name).triggerFunction, snap1 +: tArgs), debugExp,
                   analysisInfos.overrideDependencyType(OriginType.Trigger))
               }
@@ -696,8 +698,8 @@ class DefaultHeapSupportRules extends HeapSupportRules {
                         tTriggers: Seq[Trigger],
                         auxGlobals: Seq[Term],
                         auxNonGlobals: Seq[Quantification],
-                        auxGlobalsExp: Option[InsertionOrderedSet[DebugExp]],
-                        auxNonGlobalsExp: Option[InsertionOrderedSet[DebugExp]],
+                        auxGlobalsExp: Option[InsertionOrderedSet[AnyDebugNode]],
+                        auxNonGlobalsExp: Option[InsertionOrderedSet[AnyDebugNode]],
                         tCond: Term,
                         eCond: Option[ast.Exp],
                         tArgs: Seq[Term],
@@ -761,8 +763,8 @@ class DefaultHeapSupportRules extends HeapSupportRules {
                         tTriggers: Seq[Trigger],
                         auxGlobals: Seq[Term],
                         auxNonGlobals: Seq[Quantification],
-                        auxGlobalsExp: Option[InsertionOrderedSet[DebugExp]],
-                        auxNonGlobalsExp: Option[InsertionOrderedSet[DebugExp]],
+                        auxGlobalsExp: Option[InsertionOrderedSet[AnyDebugNode]],
+                        auxNonGlobalsExp: Option[InsertionOrderedSet[AnyDebugNode]],
                         tCond: Term,
                         eCond: Option[ast.Exp],
                         tArgs: Seq[Term],
@@ -938,7 +940,7 @@ class DefaultHeapSupportRules extends HeapSupportRules {
       )
 
       v.decider.prover.comment("axiomatized snapshot map after havoc")
-      val debugExp = Option.when(debugOn)(DebugExp.createInstance("havoc new axiom", isInternal_ = true))
+      val debugExp = Option.when(debugOn)(DebugExp.awaitTerm("havoc new axiom", isInternal = true))
       v.decider.assume(newAxiom, debugExp, analysisInfos)
 
       v.chunkFactory.withSnapshotMap(ch, newSm, analysisInfos.forChunk)
@@ -986,7 +988,8 @@ class DefaultHeapSupportRules extends HeapSupportRules {
       chs.map { ch =>
         val bc = IsPositive(ch.perm.replace(ch.quantifiedVars, tArgs))
         val bcExp: ast.Exp = ast.LocalVar("chunk has non-zero permission", ast.Bool)() // TODO
-        val bcExpNew = Option.when(debugOn)(ast.GeCmp(replaceVarsInExp(ch.permExp.get, ch.quantifiedVarExps.get.map(_.name), eArgs.get), ast.NoPerm()())(ch.permExp.get.pos, ch.permExp.get.info, ch.permExp.get.errT))
+        val bcExpNew = Option.when(debugOn)(ast.GeCmp(replaceVarsInExp(ch.permExp.get, ch.quantifiedVarExps.get.map(_.name), eArgs.get),
+          ast.NoPerm()())(ch.permExp.get.pos, ch.permExp.get.info, ch.permExp.get.errT))
         val tTriggers = Seq(Trigger(ch.valueAt(tArgs)))
 
         val trig = ch match {

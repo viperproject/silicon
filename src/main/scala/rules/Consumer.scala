@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// Copyright (c) 2011-2019 ETH Zurich.
+// Copyright (c) 2011-2026 ETH Zurich.
 
 package viper.silicon.rules
 
@@ -438,20 +438,22 @@ object consumer extends ConsumptionRules {
               case None => "Function preconditions hold in quantifier"
             }
             v2.decider.assume(Quantification(q, vars, transformed, trgs, name+"_precondition", isGlob, weight),
-              Option.when(debugOn)(DebugExp.createInstance(comment, true)), analysisInfos)
+              Option.when(debugOn)(DebugExp.awaitTerm(comment, isInternal = true)), analysisInfos)
             Quantification(q, vars, Implies(transformed, body), trgs, name, isGlob, weight)
           case _ => t
         }
         v2.decider.assert(termToAssert, analysisInfos) {
           case true =>
-            v2.decider.assume(t, Option.when(debugOn)(e), eNew, analysisInfos.overrideDependencyType(OriginType.Internal))
+            val da = Option.when(debugOn)(DebugExp.awaitTerm(e, eNew.get))
+            v2.decider.assume(t, da, analysisInfos.overrideDependencyType(OriginType.Internal))
             QS(s2, v2)
           case false =>
             val failure = createFailure(pve dueTo AssertionFalse(e), v2, s2, termToAssert, eNew)
             recordFailedAssertion(s2, v2, t, Option.when(debugOn)(e), eNew, analysisInfos)
-            if (s2.retryLevel == 0 && v2.reportFurtherErrors()) {
-              failure combine QS(s2, v2)
-            } else failure}})
+            if (s2.retryLevel == 0 && v2.reportFurtherErrors()) failure combine QS(s2, v2)
+            else failure
+        }
+      })
     })((s4, v4) => {
       val s4a = s4.copy(h = s.h,
                        reserveHeaps = s.reserveHeaps,

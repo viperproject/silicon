@@ -2,29 +2,28 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// Copyright (c) 2011-2019 ETH Zurich.
+// Copyright (c) 2011-2026 ETH Zurich.
 
 package viper.silicon.rules
 
-import viper.silicon.debugger.DebugExp
+import viper.silver.ast
+import viper.silver.ast.MagicWandStructure.MagicWandStructure
+import viper.silver.dependencyAnalysis.{OriginType, StringDependencyAnalysisSourceInfo}
+
 import viper.silicon.Config
 import viper.silicon.Config.ExhaleMode
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
+import viper.silicon.debugger.{DebugExp, DebugGroup}
 import viper.silicon.dependencyAnalysis._
 import viper.silicon.logger.records.data.{CommentRecord, SingleMergeRecord}
 import viper.silicon.resources.{FieldID, MagicWandID, NonQuantifiedPropertyInterpreter, PredicateID, Resources}
 import viper.silicon.state._
 import viper.silicon.state.chunks._
-import viper.silicon.state.terms.{Trigger, _}
 import viper.silicon.state.terms.perms._
 import viper.silicon.state.terms.predef.`?r`
+import viper.silicon.state.terms.{Trigger, _}
 import viper.silicon.supporters.functions.FunctionRecorder
 import viper.silicon.verifier.Verifier
-import viper.silver.ast
-import viper.silver.ast.Exp
-import viper.silver.ast.MagicWandStructure.MagicWandStructure
-import viper.silver.dependencyAnalysis.{OriginType, StringDependencyAnalysisSourceInfo}
-import viper.silver.parser.PUnknown
 
 import scala.annotation.unused
 
@@ -92,7 +91,7 @@ class DefaultStateConsolidator(protected val config: Config) extends StateConsol
             singleMerge(functionRecorder, s, destChunks, newChunks,
             (s.functionRecorderQuantifiedVariables() ++ s.packagingWandSnapshots).map(_._1), v, analysisInfos)
 
-          snapEqs foreach (t => v.decider.assume(t, Option.when(debugOn)(DebugExp.createInstance("Snapshot Equations", true)), analysisInfos))
+          snapEqs foreach (t => v.decider.assume(t, Option.when(debugOn)(DebugExp.awaitTerm("Snapshot Equations", true)), analysisInfos))
 
           functionRecorder = _functionRecorder
           mergedChunks = _mergedChunks
@@ -110,13 +109,15 @@ class DefaultStateConsolidator(protected val config: Config) extends StateConsol
         mergedChunks.filter(_.isInstanceOf[BasicChunk]) foreach { case ch: BasicChunk =>
           val resource = Resources.resourceDescriptions(ch.resourceID)
           val pathCond = interpreter.buildPathConditionsForChunk(ch, resource.instanceProperties(s.mayAssumeUpperBounds))
-          pathCond.foreach(p => v.decider.assume(v.decider.analysisHooks.withLabel(p._1),
-            Option.when(debugOn)(DebugExp.createInstance(p._2, p._2)), analysisInfos))
+          pathCond.foreach { p =>
+            val pTerm = v.decider.analysisHooks.withLabel(p._1)
+            v.decider.assume(pTerm, p._2, analysisInfos)
+          }
         }
 
         Resources.resourceDescriptions foreach { case (id, desc) =>
           val pathCond = interpreter.buildPathConditionsForResource(id, desc.delayedProperties(s.mayAssumeUpperBounds))
-          pathCond.foreach(p => v.decider.assume(p._1, Option.when(debugOn)(DebugExp.createInstance(p._2, p._2)), analysisInfos))
+          pathCond.foreach(p => v.decider.assume(p._1, p._2, analysisInfos))
         }
 
         v.symbExLog.closeScope(sepIdentifier)
@@ -125,7 +126,7 @@ class DefaultStateConsolidator(protected val config: Config) extends StateConsol
 
     val alreadyRecording = s.isRecordingHeaps
     val s1 = if (debugOn && !alreadyRecording)
-      v.startKeyHeap(s, v.getDebugHeapLabel(s).getOrElse("preConsolidateHeapMissing"), StateConsolidation)
+      v.startKeyHeap(s, v.getDebugHeapLabel(s).getOrElse(MissingLabel), StateConsolidation)
     else s
     /* While packaging a wand (s.exhaleExt), the reserve heaps [hUsed, hOps, hLhs, ...] consist of the
      * three heaps that belong to the package operation, followed by the heaps of the surrounding
@@ -164,15 +165,14 @@ class DefaultStateConsolidator(protected val config: Config) extends StateConsol
     val (fr2, mergedChunks, newlyAddedChunks, snapEqs) =
       singleMerge(fr1, s, h.values.toSeq, newH.values.toSeq, (s.functionRecorderQuantifiedVariables() ++ s.packagingWandSnapshots).map(_._1), v, analysisInfos1)
 
-    v.decider.assume(snapEqs, Option.when(debugOn)(DebugExp.createInstance("Snapshot", isInternal_ = true)), enforceAssumption = false,
+    v.decider.assume(snapEqs, Option.when(debugOn)(DebugGroup.awaitChildren("Snapshot")), isInternal = true, enforceAssumption = false,
       analysisInfos1.overrideDependencyType(OriginType.Internal))
 
     val interpreter = new NonQuantifiedPropertyInterpreter(mergedChunks, v)
     newlyAddedChunks.filter(_.isInstanceOf[BasicChunk]) foreach { case ch: BasicChunk =>
       val resource = Resources.resourceDescriptions(ch.resourceID)
       val pathCond = interpreter.buildPathConditionsForChunk(ch, resource.instanceProperties(s.mayAssumeUpperBounds))
-      pathCond.foreach(p => v.decider.assume(p._1, Option.when(debugOn)(DebugExp.createInstance(p._2, p._2)),
-        analysisInfos1.overrideDependencyType(OriginType.Internal)))
+      pathCond.foreach(p => v.decider.assume(p._1, p._2, analysisInfos1.overrideDependencyType(OriginType.Internal)))
     }
 
     v.symbExLog.closeScope(sepIdentifier)
@@ -324,12 +324,12 @@ class DefaultStateConsolidator(protected val config: Config) extends StateConsol
             permSumExp, combinedInvs, combinedRecvr.map(_.head), combinedRecvrExp.map(_.head), l.tag, combinedHints, analysisInfos.forChunk), valueDefinitions)
         }
         case PredicateID => {
-          Some(fr3, v.chunkFactory.createQuantifiedPredicateChunk(BasicChunkIdentifier(l.id.toString), 
-            l.quantifiedVars, l.quantifiedVarExps, sm, l.orgCondition, True, condExp, permSum, permSumExp, combinedInvs, combinedRecvr, combinedRecvrExp, l.tag, combinedHints, analysisInfos.forChunk), 
+          Some(fr3, v.chunkFactory.createQuantifiedPredicateChunk(BasicChunkIdentifier(l.id.toString),
+            l.quantifiedVars, l.quantifiedVarExps, sm, l.orgCondition, True, condExp, permSum, permSumExp, combinedInvs, combinedRecvr, combinedRecvrExp, l.tag, combinedHints, analysisInfos.forChunk),
             valueDefinitions)
         }
-        case MagicWandID => Some(fr3, v.chunkFactory.createQuantifiedMagicWandChunk(MagicWandIdentifier(resource.asInstanceOf[MagicWandStructure], s.program), 
-          l.quantifiedVars, l.quantifiedVarExps, sm, l.orgCondition, permSum, permSumExp, combinedInvs, combinedRecvr, combinedRecvrExp, l.tag, combinedHints, analysisInfos.forChunk), 
+        case MagicWandID => Some(fr3, v.chunkFactory.createQuantifiedMagicWandChunk(MagicWandIdentifier(resource.asInstanceOf[MagicWandStructure], s.program),
+          l.quantifiedVars, l.quantifiedVarExps, sm, l.orgCondition, permSum, permSumExp, combinedInvs, combinedRecvr, combinedRecvrExp, l.tag, combinedHints, analysisInfos.forChunk),
           valueDefinitions)
       }
   }
@@ -394,7 +394,7 @@ class DefaultStateConsolidator(protected val config: Config) extends StateConsol
             val permExp = ast.DebugLabelledOld(ast.CurrentPerm(ast.FieldAccess(receiverExp.localVar, field)())(ast.NoPosition, ast.NoInfo, ast.NoTrafos),
               v.getDebugOldLabel(sf, ast.NoPosition))()
             val exp = ast.Forall(Seq(receiverExp), Seq(), ast.PermLeCmp(permExp, ast.FullPerm()())())()
-            Some(DebugExp.createInstance(exp, exp))
+            Some(DebugExp.awaitTerm(exp, exp))
           } else { None }
           v.decider.assume(
             Forall(receiver, PermAtMost(currentPermAmount, FullPerm), Trigger(trigger),
@@ -423,7 +423,7 @@ class DefaultStateConsolidator(protected val config: Config) extends StateConsol
                 var permExp: ast.Exp = ast.CurrentPerm(ast.FieldAccess(chunkReceiverExp, field)())(chunkReceiverExp.pos, chunkReceiverExp.info, chunkReceiverExp.errT)
                 permExp = ast.DebugLabelledOld(permExp, v.getDebugOldLabel(sf, ast.NoPosition))()
                 val exp = ast.Forall(chunk.quantifiedVarExps.get, Seq(), ast.PermLeCmp(permExp, ast.FullPerm()())())()
-                Some(DebugExp.createInstance(exp, exp))
+                Some(DebugExp.awaitTerm("Permission bounds", exp, exp, isInternal = false))
               } else { None }
               v.decider.assume(
                 Forall(chunk.quantifiedVars, PermAtMost(currentPermAmount, FullPerm), triggers,
@@ -436,7 +436,7 @@ class DefaultStateConsolidator(protected val config: Config) extends StateConsol
                 val permExp = ast.DebugLabelledOld(ast.CurrentPerm(ast.FieldAccess(chunk.singletonRcvrExp.get, field)())(),
                   v.getDebugOldLabel(sf, ast.NoPosition))()
                 val exp = ast.PermLeCmp(permExp, ast.FullPerm()())()
-                Some(DebugExp.createInstance(exp, exp))
+                Some(DebugExp.awaitTerm(exp, exp))
               } else { None }
               v.decider.assume(PermAtMost(PermLookup(field.name, pmDef.pm, rcvr), FullPerm), debugExp, analysisInfos)
             })

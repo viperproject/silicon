@@ -2,14 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// Copyright (c) 2011-2019 ETH Zurich.
+// Copyright (c) 2011-2026 ETH Zurich.
 
 package viper.silicon.state
 
 import viper.silicon.Config.JoinMode
 import viper.silicon.Config.JoinMode.JoinMode
-import viper.silver.ast
-import viper.silver.cfg.silver.SilverCfg
 import viper.silicon.common.Mergeable
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
 import viper.silicon.decider.{PathConditionStack, RecordedPathConditions}
@@ -23,6 +21,8 @@ import viper.silicon.supporters.functions.{FunctionData, FunctionRecorder, NoopF
 import viper.silicon.utils.ast.BigAnd
 import viper.silicon.verifier.Verifier
 import viper.silicon.{Map, SiliconRunner, Stack}
+import viper.silver.ast
+import viper.silver.cfg.silver.SilverCfg
 import viper.silver.utility.Sanitizer
 
 final case class State(g: Store = Store(),
@@ -197,6 +197,21 @@ final case class State(g: Store = Store(),
   override val toString = s"${this.getClass.getSimpleName}(...)"
 }
 
+sealed trait HeapLabel {
+  def label: String
+}
+case class NamedLabel(label: String) extends HeapLabel
+case class DebugLabel(number: Int) extends HeapLabel {
+  val label = s"debug@$number"
+}
+case object MissingLabel extends HeapLabel {
+  val label = "missingHeapLabel"
+}
+// The first heap of a method/loop has no parent, so we use DummyLabel
+case object DummyLabel extends HeapLabel {
+  val label = "nil"
+}
+
 sealed trait HeapCause
 case object InhalePre extends HeapCause
 case object ExhalePost extends HeapCause
@@ -209,10 +224,10 @@ case class ExecStmt(stmt: ast.Stmt) extends HeapCause
 case class EvalExp(exp: ast.Exp) extends HeapCause
 
 case class HeapRecord(heap: Heap,
-                      parentLabel: String,
+                      parentLabel: HeapLabel,
                       cause: HeapCause,
                       branchConds: Seq[(ast.Exp, Term)],
-                      intermediateHeaps: Map[String, IntermediateHeapRecord])
+                      intermediateHeaps: Map[HeapLabel, IntermediateHeapRecord])
 
 case class IntermediateHeapRecord(heap: Heap,
                                   intermediateCause: Option[HeapCause],
@@ -220,8 +235,8 @@ case class IntermediateHeapRecord(heap: Heap,
 
 object State {
   type OldHeaps = Map[String, Heap]
-  type DebugOldHeaps = Map[String, HeapRecord]
-  type TemporaryRecord = (String, HeapCause, PathConditionStack, Map[String, IntermediateHeapRecord])
+  type DebugOldHeaps = Map[HeapLabel, HeapRecord]
+  type TemporaryRecord = (HeapLabel, HeapCause, PathConditionStack, Map[HeapLabel, IntermediateHeapRecord])
 
   val OldHeaps = Map
 
@@ -610,10 +625,10 @@ object State {
   def preserveAfterLocalEvaluation(pre: State, post: State): State = {
     pre.copy(debugOldHeaps = post.debugOldHeaps,
              temporaryHeapRecord = post.temporaryHeapRecord,
+             constrainableARPs = post.constrainableARPs,
              functionRecorder = post.functionRecorder,
              possibleTriggers = post.possibleTriggers,
-             smCache = post.smCache,
-             constrainableARPs = post.constrainableARPs)
+             smCache = post.smCache)
   }
 
   def conflictFreeUnionOrAbort[K, V](m1: Map[K, V], m2: Map[K, V]): Map[K,V] =
