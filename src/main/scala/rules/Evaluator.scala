@@ -1522,7 +1522,7 @@ object evaluator extends EvaluationRules {
       analysisInfos.overrideDependencyType(OriginType.Trigger))
     var fr = sCur.functionRecorder
     for (smDef <- smDefs){
-      fr = fr.recordFvfAndDomain(smDef)
+      fr = fr.recordFvfAndDomain(smDef, v.decider.pcs.branchConditions)
     }
     Q(sCur.copy(functionRecorder = fr), triggers, v)
   }

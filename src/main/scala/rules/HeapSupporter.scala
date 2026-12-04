@@ -464,7 +464,8 @@ class DefaultHeapSupportRules extends HeapSupportRules {
                 if (s.retryLevel == 0 && v.reportFurtherErrors()) failure combine Q(s, snap, v) else failure
               case true =>
                 val fvfLookup = Lookup(fa.field.name, fvfDef.sm, tRcvr)
-                val fr1 = s.functionRecorder.recordSnapshot(fa, v.decider.pcs.branchConditions, fvfLookup).recordFvfAndDomain(fvfDef)
+                val bcs = v.decider.pcs.branchConditions
+                val fr1 = s.functionRecorder.recordSnapshot(fa, bcs, fvfLookup).recordFvfAndDomain(fvfDef, bcs)
                 val possTriggers = if (s.heapDependentTriggers.contains(fa.field) && s.recordPossibleTriggers)
                   s.possibleTriggers + (fa -> FieldTrigger(fa.field.name, fvfDef.sm, tRcvr))
                 else
@@ -489,7 +490,10 @@ class DefaultHeapSupportRules extends HeapSupportRules {
                 optQVarsInstantiations = None,
                 v = v)
             val perms = PermLookup(fa.field.name, pmDef1.pm, tRcvr)
-            (s2.copy(functionRecorder = s.functionRecorder.recordFvfAndDomain(smDef1).recordPermMap(pmDef1)), perms, smDef1.sm)
+            val fr1 = s.functionRecorder
+              .recordFvfAndDomain(smDef1, v.decider.pcs.branchConditions)
+              .recordPermMap(pmDef1)
+            (s2.copy(functionRecorder = fr1), perms, smDef1.sm)
           }
           if (s2.heapDependentTriggers.contains(fa.field)) {
             val trigger = FieldTrigger(fa.field.name, sm, tRcvr)
@@ -562,7 +566,8 @@ class DefaultHeapSupportRules extends HeapSupportRules {
       val debugExp = Option.when(debugOn)(DebugExp.createInstance(Some(s"Resource trigger(${name}($eArgsStr))"), Some(resAcc),
         Some(resAcc), None, isInternal_ = true, InsertionOrderedSet.empty))
       v.decider.assume(trigger(smDef1.sm), debugExp, analysisInfos.overrideDependencyType(OriginType.Trigger))
-      s.copy(smCache = smCache1, functionRecorder = s.functionRecorder.recordFvfAndDomain(smDef1))
+      s.copy(smCache = smCache1,
+             functionRecorder = s.functionRecorder.recordFvfAndDomain(smDef1, v.decider.pcs.branchConditions))
     } else {
       s
     }

@@ -20,7 +20,7 @@ import viper.silicon.state.{FunctionPreconditionTransformer, Identifier, Identif
 import viper.silicon.supporters.PredicateData
 import viper.silicon.utils.ast.simplifyVariableName
 import viper.silicon.verifier.Verifier
-import viper.silicon.{Config, Map, toMap}
+import viper.silicon.{Config, Map, Stack, toMap}
 import viper.silver.ast.LocalVarWithVersion
 import viper.silver.dependencyAnalysis._
 import viper.silver.parser.PUnknown
@@ -30,7 +30,7 @@ trait FunctionRecorderHandler {
 
   protected[functions] var locToSnap: Map[(ast.LocationAccess, Seq[ExpContext]), Term] = Map.empty
   protected[functions] var fappToSnap: Map[(ast.FuncApp, Seq[ExpContext]), Term] = Map.empty
-  protected[this] var freshFvfsAndDomains: InsertionOrderedSet[SnapshotMapDefinition] = InsertionOrderedSet.empty
+  protected[this] var freshFvfsAndDomains: InsertionOrderedSet[(SnapshotMapDefinition, Stack[Term])] = InsertionOrderedSet.empty
   protected[this] var freshPermMaps: InsertionOrderedSet[PermMapDefinition] = InsertionOrderedSet.empty
   protected[this] var freshFieldInvs: InsertionOrderedSet[InverseFunctions] = InsertionOrderedSet.empty
   protected[this] var freshConstrainedVars: InsertionOrderedSet[(Var, Term)] = InsertionOrderedSet.empty
@@ -70,7 +70,7 @@ trait FunctionRecorderHandler {
     freshSymbolsAcrossAllPhases ++= freshFieldInvs.flatMap(i => (i.inverses ++ i.images) map FunctionDecl)
     freshSymbolsAcrossAllPhases ++= freshMacros
 
-    freshSymbolsAcrossAllPhases ++= freshFvfsAndDomains map (fvfDef =>
+    freshSymbolsAcrossAllPhases ++= freshFvfsAndDomains map (_._1) map (fvfDef =>
       fvfDef.sm match {
         case x: Var => ConstDecl(x)
         case App(f: Function, _) => FunctionDecl(f)
@@ -205,7 +205,9 @@ class FunctionData(val programFunction: ast.Function,
 
     val nestedTmp = (
          freshFieldInvs.flatMap(_.definitionalAxioms)
-      ++ freshFvfsAndDomains.flatMap (fvfDef => fvfDef.domainDefinitions ++ fvfDef.valueDefinitions)
+      ++ freshFvfsAndDomains.map { case (fvfDef, guards) =>
+           /* Only assume the definitions under the branch conditions under which they were recorded */
+           Implies(And(guards), And(fvfDef.domainDefinitions ++ fvfDef.valueDefinitions)) }
       ++ freshPermMaps.flatMap (pmDef => pmDef.valueDefinitions)
       ++ freshConstrainedVars.map(_._2)
       ++ freshConstraints)

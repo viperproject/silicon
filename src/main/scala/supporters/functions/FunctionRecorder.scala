@@ -24,7 +24,10 @@ trait FunctionRecorder extends Mergeable[FunctionRecorder] {
   def locToSnap: Map[(ast.LocationAccess, Seq[ExpContext]), Term]
   private[functions] def fappToSnaps: Map[(ast.FuncApp, Seq[ExpContext]), InsertionOrderedSet[(Stack[Term], Term)]]
   def fappToSnap: Map[(ast.FuncApp, Seq[ExpContext]), Term]
-  def freshFvfsAndDomains: InsertionOrderedSet[SnapshotMapDefinition]
+  /* Snapshot map definitions, each paired with the branch conditions under which it was recorded.
+   * The definitions must only be assumed under those conditions in the function axiom, since they
+   * may be inconsistent under other conditions (see Silicon issue #1039). */
+  def freshFvfsAndDomains: InsertionOrderedSet[(SnapshotMapDefinition, Stack[Term])]
   def freshPermMaps: InsertionOrderedSet[PermMapDefinition]
   def freshFieldInvs: InsertionOrderedSet[InverseFunctions]
   def freshConstrainedVars: InsertionOrderedSet[(Var, Term)]
@@ -34,7 +37,7 @@ trait FunctionRecorder extends Mergeable[FunctionRecorder] {
   def freshMacros: InsertionOrderedSet[MacroDecl]
   def recordSnapshot(loc: ast.LocationAccess, guards: Stack[Term], snap: Term): FunctionRecorder
   def recordSnapshot(fapp: ast.FuncApp, guards: Stack[Term], snap: Term): FunctionRecorder
-  def recordFvfAndDomain(fvfDef: SnapshotMapDefinition): FunctionRecorder
+  def recordFvfAndDomain(fvfDef: SnapshotMapDefinition, guards: Stack[Term]): FunctionRecorder
   def recordPermMap(pmDef: PermMapDefinition): FunctionRecorder
   def recordFieldInv(inv: InverseFunctions): FunctionRecorder
   def recordConstrainedVar(v: Var, constraint: Term): FunctionRecorder
@@ -58,7 +61,7 @@ case class QuantifierContext(q: ast.QuantifiedExp) extends ExpContext
 case class ActualFunctionRecorder(private val _data: Either[FunctionData, (ast.Predicate, Seq[Var])],
                                   private[functions] val locToSnaps: Map[(ast.LocationAccess, Seq[ExpContext]), InsertionOrderedSet[(Stack[Term], Term)]] = Map(),
                                   private[functions] val fappToSnaps: Map[(ast.FuncApp, Seq[ExpContext]), InsertionOrderedSet[(Stack[Term], Term)]] = Map(),
-                                  freshFvfsAndDomains: InsertionOrderedSet[SnapshotMapDefinition] = InsertionOrderedSet(),
+                                  freshFvfsAndDomains: InsertionOrderedSet[(SnapshotMapDefinition, Stack[Term])] = InsertionOrderedSet(),
                                   freshPermMaps: InsertionOrderedSet[PermMapDefinition] = InsertionOrderedSet(),
                                   freshFieldInvs: InsertionOrderedSet[InverseFunctions] = InsertionOrderedSet(),
                                   freshConstrainedVars: InsertionOrderedSet[(Var, Term)] = InsertionOrderedSet(),
@@ -198,8 +201,8 @@ case class ActualFunctionRecorder(private val _data: Either[FunctionData, (ast.P
       .fold(this)(updatedFAppToSnaps => copy(fappToSnaps = updatedFAppToSnaps))
   }
 
-  def recordFvfAndDomain(fvfDef: SnapshotMapDefinition): ActualFunctionRecorder =
-    if (depth <= 2) copy(freshFvfsAndDomains = freshFvfsAndDomains + fvfDef)
+  def recordFvfAndDomain(fvfDef: SnapshotMapDefinition, guards: Stack[Term]): ActualFunctionRecorder =
+    if (depth <= 2) copy(freshFvfsAndDomains = freshFvfsAndDomains + ((fvfDef, guards)))
     else this
 
   def recordPermMap(pmDef: PermMapDefinition): ActualFunctionRecorder =
@@ -322,7 +325,7 @@ case object NoopFunctionRecorder extends FunctionRecorder {
   private[functions] val locToSnaps: Map[(ast.LocationAccess, Seq[ExpContext]), InsertionOrderedSet[(Stack[Term], Term)]] = Map.empty
   val locToSnap: Map[(ast.LocationAccess, Seq[ExpContext]), Term] = Map.empty
 
-  val freshFvfsAndDomains: InsertionOrderedSet[SnapshotMapDefinition] = InsertionOrderedSet.empty
+  val freshFvfsAndDomains: InsertionOrderedSet[(SnapshotMapDefinition, Stack[Term])] = InsertionOrderedSet.empty
   val freshPermMaps: InsertionOrderedSet[PermMapDefinition] = InsertionOrderedSet.empty
   val freshFieldInvs: InsertionOrderedSet[InverseFunctions] = InsertionOrderedSet.empty
   val freshConstrainedVars: InsertionOrderedSet[(Var, Term)] = InsertionOrderedSet.empty
@@ -339,7 +342,7 @@ case object NoopFunctionRecorder extends FunctionRecorder {
   }
 
   def recordSnapshot(loc: ast.LocationAccess, guards: Stack[Term], snap: Term): NoopFunctionRecorder.type = this
-  def recordFvfAndDomain(fvfDef: SnapshotMapDefinition): NoopFunctionRecorder.type = this
+  def recordFvfAndDomain(fvfDef: SnapshotMapDefinition, guards: Stack[Term]): NoopFunctionRecorder.type = this
   def recordPermMap(pmDef: PermMapDefinition): NoopFunctionRecorder.type = this
   def recordFieldInv(inv: InverseFunctions): NoopFunctionRecorder.type = this
   def recordSnapshot(fapp: ast.FuncApp, guards: Stack[Term], snap: Term): NoopFunctionRecorder.type = this

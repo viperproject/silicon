@@ -826,7 +826,8 @@ object quantifiedChunkSupporter extends QuantifiedChunkSupport {
       quantifiedChunkSupporter.summarisingPermissionMap(
         s1, resource, codomainQVars, relevantChunks, smDef, v)
 
-    val s2 = s1.copy(pmCache = pmCache, functionRecorder = s1.functionRecorder.recordFvfAndDomain(smDef).recordPermMap(pmDef))
+    val fr1 = s1.functionRecorder.recordFvfAndDomain(smDef, v.decider.pcs.branchConditions).recordPermMap(pmDef)
+    val s2 = s1.copy(pmCache = pmCache, functionRecorder = fr1)
     (s2, smDef, pmDef)
   }
 
@@ -1049,7 +1050,7 @@ object quantifiedChunkSupporter extends QuantifiedChunkSupport {
               val condOfInv = tCond.replace(qvarsToInv)
               v.decider.assume(Forall(codomainVars, Implies(condOfInv, trigger), Trigger(inv.inversesOf(codomainVars))),
                 Option.when(debugOn)(DebugExp.createInstance("Inverse Trigger", true)), analysisInfos.overrideDependencyType(OriginType.Trigger))
-              val newFuncRec = fr1.recordFvfAndDomain(smDef1)
+              val newFuncRec = fr1.recordFvfAndDomain(smDef1, v.decider.pcs.branchConditions)
               (smCache1, newFuncRec)
             } else {
               (s.smCache, fr1)
@@ -1118,11 +1119,11 @@ object quantifiedChunkSupporter extends QuantifiedChunkSupport {
       }
 
       s.copy(h = h1,
-        functionRecorder = fr1.recordFvfAndDomain(smDef2),
+        functionRecorder = fr1.recordFvfAndDomain(smDef2, v.decider.pcs.branchConditions),
         smCache = smCache1)
     } else {
       s.copy(h = s.h + ch,
-             functionRecorder = s.functionRecorder.recordFvfAndDomain(smDef2))
+             functionRecorder = s.functionRecorder.recordFvfAndDomain(smDef2, v.decider.pcs.branchConditions))
     }
     Q(s1, v)
   }
@@ -1402,11 +1403,12 @@ object quantifiedChunkSupporter extends QuantifiedChunkSupport {
                       val (smDef2, smCache2) =
                         quantifiedChunkSupporter.summarisingSnapshotMap(
                           s2, resource, formalQVars, currRelevantChunks.diff(untouchedChunks), v1, optSmDomainDefinitionCondition2)
-                      var fr3 = s2.functionRecorder.recordFvfAndDomain(smDef2)
+                      val bcs = v1.decider.pcs.branchConditions
+                      var fr3 = s2.functionRecorder.recordFvfAndDomain(smDef2, bcs)
                         .recordFieldInv(inverseFunctions)
                       fr3 = smDef1 match {
                         case None => fr3
-                        case Some(smDef) => fr3.recordFvfAndDomain(smDef)
+                        case Some(smDef) => fr3.recordFvfAndDomain(smDef, bcs)
                       }
                       val s3 = s2.copy(functionRecorder = fr3,
                         partiallyConsumedHeap = Some(h3),
@@ -1537,7 +1539,8 @@ object quantifiedChunkSupporter extends QuantifiedChunkSupport {
             quantifiedChunkSupporter.createSingletonQuantifiedChunk(
               codomainQVars, codomainQVarsExp, resource, arguments, argumentsExp, permsTaken, permsTakenExp, smDef1.sm, None, s.program, v1,
               analysisInfos.forExhaledChunk)
-          val s3 = s2.copy(functionRecorder = s2.functionRecorder.recordFvfAndDomain(smDef1),
+          val fr3 = s2.functionRecorder.recordFvfAndDomain(smDef1, v1.decider.pcs.branchConditions)
+          val s3 = s2.copy(functionRecorder = fr3,
                            smCache = smCache1)
           (result, s3, h2, Some(consumedChunk))
         })((s4, chs, v2) =>
@@ -1588,7 +1591,8 @@ object quantifiedChunkSupporter extends QuantifiedChunkSupport {
                   optSmDomainDefinitionCondition = None,
                   optQVarsInstantiations = Some(arguments),
                   v = v0)
-              val s2 = s1.copy(functionRecorder = s1.functionRecorder.recordFvfAndDomain(smDef1),
+              val fr2 = s1.functionRecorder.recordFvfAndDomain(smDef1, v0.decider.pcs.branchConditions)
+              val s2 = s1.copy(functionRecorder = fr2,
                 smCache = smCache1,
                 qpTag = newTag)
               val lookup = ResourceLookup(resource, smDef1.sm, arguments, s2.program)

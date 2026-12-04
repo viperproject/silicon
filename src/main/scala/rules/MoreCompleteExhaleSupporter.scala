@@ -187,7 +187,7 @@ object moreCompleteExhaleSupporter extends SymbolicExecutionRules {
       taggedSnap match {
         case _: FreshSummarisingSnapshot =>
           val smd = SnapshotMapDefinition(resource, taggedSnap.snapshot, snapDefs, Seq.empty)
-          val fr2 = s1.functionRecorder.recordFvfAndDomain(smd)
+          val fr2 = s1.functionRecorder.recordFvfAndDomain(smd, v.decider.pcs.branchConditions)
 
           s1.copy(functionRecorder = fr2)
         case _ =>
