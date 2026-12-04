@@ -130,7 +130,8 @@ object predicateSupporter extends PredicateSupportRules {
                   case FieldID => Seq(`?r`)
                   case _ => s.predicateFormalVarMap(resource.asInstanceOf[ast.Predicate].name)
                 }
-                newFr = newFr.recordFvfAndDomain(SnapshotMapDefinition(resource, sm, Seq(smValueDef), Seq()))
+                val smDef = SnapshotMapDefinition(resource, sm, Seq(smValueDef), Seq())
+                newFr = newFr.recordFvfAndDomain(smDef, v.decider.pcs.branchConditions)
                 quantifiedChunkSupporter.createSingletonQuantifiedChunk(codQvars, None, resource, bc.args, None, bc.perm, None, sm, bc.tag, s.program,
                   v, analysisInfos.forChunk)
               case mwc: MagicWandChunk =>
@@ -139,7 +140,8 @@ object predicateSupporter extends PredicateSupportRules {
                 val codQvars = bodyVars.indices.toList.map(i => Var(Identifier(s"x$i"), v.symbolConverter.toSort(bodyVars(i).typ), false))
                 val (sm, smValueDef) = quantifiedChunkSupporter.singletonSnapshotMap(s, wand, mwc.args, mwc.snap, v)
                 v.decider.assumeDefinition(smValueDef, None, analysisInfos)
-                newFr = newFr.recordFvfAndDomain(SnapshotMapDefinition(wand, sm, Seq(smValueDef), Seq()))
+                val smDef = SnapshotMapDefinition(wand, sm, Seq(smValueDef), Seq())
+                newFr = newFr.recordFvfAndDomain(smDef, v.decider.pcs.branchConditions)
                 quantifiedChunkSupporter.createSingletonQuantifiedChunk(codQvars, None, wand, mwc.args, None, mwc.perm, None, sm, mwc.tag, s.program,
                   v, analysisInfos.forChunk)
             }

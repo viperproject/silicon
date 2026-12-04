@@ -20,7 +20,7 @@ import viper.silicon.state.{FunctionPreconditionTransformer, Identifier, Identif
 import viper.silicon.supporters.PredicateData
 import viper.silicon.utils.ast.simplifyVariableName
 import viper.silicon.verifier.Verifier
-import viper.silicon.{Config, Map, toMap}
+import viper.silicon.{Config, Map, Stack, toMap}
 import viper.silver.ast.LocalVarWithVersion
 import viper.silver.dependencyAnalysis._
 import viper.silver.parser.PUnknown
@@ -30,7 +30,7 @@ trait FunctionRecorderHandler {
 
   protected[functions] var locToSnap: Map[(ast.LocationAccess, Seq[ExpContext]), Term] = Map.empty
   protected[functions] var fappToSnap: Map[(ast.FuncApp, Seq[ExpContext]), Term] = Map.empty
-  protected[this] var freshFvfsAndDomains: InsertionOrderedSet[SnapshotMapDefinition] = InsertionOrderedSet.empty
+  protected[this] var freshFvfsAndDomains: InsertionOrderedSet[(SnapshotMapDefinition, Stack[Term])] = InsertionOrderedSet.empty
   protected[this] var freshPermMaps: InsertionOrderedSet[PermMapDefinition] = InsertionOrderedSet.empty
   protected[this] var freshFieldInvs: InsertionOrderedSet[InverseFunctions] = InsertionOrderedSet.empty
   protected[this] var freshConstrainedVars: InsertionOrderedSet[(Var, Term)] = InsertionOrderedSet.empty
@@ -70,7 +70,7 @@ trait FunctionRecorderHandler {
     freshSymbolsAcrossAllPhases ++= freshFieldInvs.flatMap(i => (i.inverses ++ i.images) map FunctionDecl)
     freshSymbolsAcrossAllPhases ++= freshMacros
 
-    freshSymbolsAcrossAllPhases ++= freshFvfsAndDomains map (fvfDef =>
+    freshSymbolsAcrossAllPhases ++= freshFvfsAndDomains map (_._1) map (fvfDef =>
       fvfDef.sm match {
         case x: Var => ConstDecl(x)
         case App(f: Function, _) => FunctionDecl(f)
@@ -203,9 +203,28 @@ class FunctionData(val programFunction: ast.Function,
   private def generateNestedDefinitionalAxioms: InsertionOrderedSet[Term] = {
     val freshSymbols: Set[Identifier] = freshSymbolsAcrossAllPhases.map(_.id)
 
+    def isBound(v: Var): Boolean = !arguments.contains(v) && !freshSymbols.contains(v.id)
+
+    /* Snapshot map definitions are only assumed under the branch conditions under which they were
+     * recorded (see Silicon issue #1039). Branch conditions recorded while verifying postconditions
+     * may mention the function's result, which is replaced by the corresponding function
+     * application, since not all axioms that include these definitions bind the result.
+     * Branch conditions recorded inside a quantifier may mention its bound variables xs. Since
+     * definitions that mention xs are filtered out below anyway, we can soundly assume
+     * (forall xs :: guard ==> defs), which is equivalent to ((exists xs :: guard) ==> defs). */
+    def guarded(guards: Stack[Term], defs: Seq[Term]): Term = {
+      val conjuncts =
+        guards.flatMap(_.topLevelConjuncts).map(_.replace(formalResult, limitedFunctionApplication))
+      val (open, closed) = conjuncts.partition(_.freeVariables.exists(isBound))
+      val boundVars = open.flatMap(_.freeVariables).filter(isBound).distinct
+      val openGuard = if (open.isEmpty) True else Exists(boundVars, And(open), Seq())
+      Implies(And(closed), Implies(openGuard, And(defs)))
+    }
+
     val nestedTmp = (
          freshFieldInvs.flatMap(_.definitionalAxioms)
-      ++ freshFvfsAndDomains.flatMap (fvfDef => fvfDef.domainDefinitions ++ fvfDef.valueDefinitions)
+      ++ freshFvfsAndDomains.map { case (fvfDef, guards) =>
+           guarded(guards, fvfDef.domainDefinitions ++ fvfDef.valueDefinitions) }
       ++ freshPermMaps.flatMap (pmDef => pmDef.valueDefinitions)
       ++ freshConstrainedVars.map(_._2)
       ++ freshConstraints)

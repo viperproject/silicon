@@ -317,7 +317,8 @@ class DefaultStateConsolidator(protected val config: Config) extends StateConsol
       val (sm, valueDefinitions, optSmDomainDefinition) = {
         quantifiedChunkSupporter.summarise(s, Seq(l, r), formalQVars, resource , None, v)
       }
-      val fr3 = s.functionRecorder.recordFvfAndDomain(SnapshotMapDefinition(resource, sm, valueDefinitions, optSmDomainDefinition.toSeq))
+      val smDef = SnapshotMapDefinition(resource, sm, valueDefinitions, optSmDomainDefinition.toSeq)
+      val fr3 = s.functionRecorder.recordFvfAndDomain(smDef, v.decider.pcs.branchConditions)
       l.resourceID match {
         case FieldID => {
           Some(fr3, v.chunkFactory.createQuantifiedFieldChunk(BasicChunkIdentifier(l.id.toString), sm, l.orgCondition, True, condExp, permSum,
