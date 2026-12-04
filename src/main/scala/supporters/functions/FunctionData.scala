@@ -203,11 +203,28 @@ class FunctionData(val programFunction: ast.Function,
   private def generateNestedDefinitionalAxioms: InsertionOrderedSet[Term] = {
     val freshSymbols: Set[Identifier] = freshSymbolsAcrossAllPhases.map(_.id)
 
+    def isBound(v: Var): Boolean = !arguments.contains(v) && !freshSymbols.contains(v.id)
+
+    /* Snapshot map definitions are only assumed under the branch conditions under which they were
+     * recorded (see Silicon issue #1039). Branch conditions recorded while verifying postconditions
+     * may mention the function's result, which is replaced by the corresponding function
+     * application, since not all axioms that include these definitions bind the result.
+     * Branch conditions recorded inside a quantifier may mention its bound variables xs. Since
+     * definitions that mention xs are filtered out below anyway, we can soundly assume
+     * (forall xs :: guard ==> defs), which is equivalent to ((exists xs :: guard) ==> defs). */
+    def guarded(guards: Stack[Term], defs: Seq[Term]): Term = {
+      val conjuncts =
+        guards.flatMap(_.topLevelConjuncts).map(_.replace(formalResult, limitedFunctionApplication))
+      val (open, closed) = conjuncts.partition(_.freeVariables.exists(isBound))
+      val boundVars = open.flatMap(_.freeVariables).filter(isBound).distinct
+      val openGuard = if (open.isEmpty) True else Exists(boundVars, And(open), Seq())
+      Implies(And(closed), Implies(openGuard, And(defs)))
+    }
+
     val nestedTmp = (
          freshFieldInvs.flatMap(_.definitionalAxioms)
       ++ freshFvfsAndDomains.map { case (fvfDef, guards) =>
-           /* Only assume the definitions under the branch conditions under which they were recorded */
-           Implies(And(guards), And(fvfDef.domainDefinitions ++ fvfDef.valueDefinitions)) }
+           guarded(guards, fvfDef.domainDefinitions ++ fvfDef.valueDefinitions) }
       ++ freshPermMaps.flatMap (pmDef => pmDef.valueDefinitions)
       ++ freshConstrainedVars.map(_._2)
       ++ freshConstraints)
