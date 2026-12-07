@@ -1,0 +1,11 @@
+field val: Int
+
+function address(i: Int): Ref
+
+method test()
+{
+  // The permission bounds and non-null facts of these singleton quantified chunks simplify to `true`.
+  inhale acc(address(1).val, 1/2)
+  inhale acc(address(2).val, 1/2)
+  exhale forall i: Int :: 1 <= i && i <= 2 ==> acc(address(i).val, 1/2)
+}

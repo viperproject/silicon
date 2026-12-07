@@ -195,4 +195,21 @@ class DebuggerCliTests extends AnyFunSuite {
     assert(output.contains("is not an exists"), output)
     assert(output.contains("Invalid input"), output)
   }
+
+  test("does not show assumptions that are displayed as just true") {
+    // Permission bounds such as `none <= (address(1) == address(1) ? 1/2 : none)` are simplified to `true`.
+    val output = runCli("trivialAssumptions")(line("af"), line("true"))
+    def showsTrue(section: String): Boolean = section.linesIterator.map(_.trim).exists(_.matches(raw"\[\d+\] true"))
+    val first = output.substring(output.indexOf("Assumptions:"), output.indexOf("QP receiver injective"))
+    assert(first.contains("precondition of address(1) holds"), output)
+    assert(!showsTrue(first), output)
+    // An assumption the user added is shown even if it is `true`.
+    assert(showsTrue(output.substring(output.lastIndexOf("Assumptions:"))), output)
+  }
+
+  test("shows the terms of assumptions whose expression is just true") {
+    // With the internal term representation, the bounds are not trivial: their terms are shown.
+    val output = runCli("trivialAssumptions")(line("c"), line(""), line(""), line(""), line(""), line("true"), line(""))
+    assert(output.contains("Z <= (address(_, 1) == address(_, 1) ? 1/2 : Z)"), output)
+  }
 }

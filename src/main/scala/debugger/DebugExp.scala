@@ -8,7 +8,7 @@ package viper.silicon.debugger
 
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
 import viper.silicon.decider.PathConditions
-import viper.silicon.state.terms.{And, Exists, Forall, Implies, Quantification, Term, Trigger, Var}
+import viper.silicon.state.terms.{And, Exists, Forall, Implies, Quantification, Term, Trigger, True, Var}
 import viper.silver.ast
 import viper.silver.ast.utility.Simplifier
 
@@ -162,8 +162,24 @@ class DebugExp(val id: Int,
     toString(0, 6, new DebugExpPrintConfiguration)
   }
 
+  /** Whether this assumption would be displayed as just `true`: it has no description, what is displayed of it
+    * (its expression or, with `useTermRepresentation`, its term) is `true`, and all its displayed children are
+    * trivial themselves. Such assumptions arise e.g. when `Simplifier.simplify` (see `DebugExp.createInstance`)
+    * reduces an instantiated property such as `none <= (x == x ? p : none)` to `true`. They carry no information
+    * for the user, so they are not displayed (see `visibleChildren` and `ObligationModelBuilder`). */
+  def isTrivial(includeInternal: Boolean, useTermRepresentation: Boolean): Boolean = {
+    val displaysTrue =
+      if (useTermRepresentation) term.contains(True)
+      else finalExp.exists(_.isInstanceOf[ast.TrueLit])
+    description.isEmpty && displaysTrue && visibleChildren(includeInternal, useTermRepresentation).isEmpty
+  }
+
+  /** The children that are displayed: neither internal (unless `includeInternal`) nor trivial (see `isTrivial`). */
+  def visibleChildren(includeInternal: Boolean, useTermRepresentation: Boolean): InsertionOrderedSet[DebugExp] =
+    children.filter(de => (includeInternal || !de.isInternal) && !de.isTrivial(includeInternal, useTermRepresentation))
+
   def childrenToString(currDepth: Int, maxDepth: Int, config: DebugExpPrintConfiguration): String = {
-    val nonInternalChildren = children.filter(de => config.isPrintInternalEnabled || !de.isInternal)
+    val nonInternalChildren = visibleChildren(config.isPrintInternalEnabled, config.printInternalTermRepresentation)
     if (nonInternalChildren.isEmpty) ""
     else if (maxDepth <= currDepth) "[...]"
     else {
@@ -194,7 +210,7 @@ class DebugExp(val id: Int,
   /** The counterpart of `childrenToString`: returns the child nodes, the total number of (non-internal)
     * children, and whether the children were dropped because the maximal depth was reached. */
   protected def childNodes(currDepth: Int, maxDepth: Int, filter: DebugNodeFilter): (Seq[DebugNode], Int, Boolean) = {
-    val nonInternalChildren = children.filter(de => filter.includeInternal || !de.isInternal)
+    val nonInternalChildren = visibleChildren(filter.includeInternal, filter.useTermRepresentation)
     if (nonInternalChildren.isEmpty) (Seq.empty, 0, false)
     else if (maxDepth <= currDepth) (Seq.empty, nonInternalChildren.size, true)
     else {
@@ -265,6 +281,11 @@ class ImplicationDebugExp(id: Int,
     assert(term.isDefined)
     Seq(Implies(term.get, And(children.toSeq.flatMap(_.getAllTerms(visited)))))
   }
+
+  /** An implication whose conclusion displays nothing (no children, or only internal or trivial ones) is
+    * displayed as just `true` and thus trivial, whatever its condition. */
+  override def isTrivial(includeInternal: Boolean, useTermRepresentation: Boolean): Boolean =
+    visibleChildren(includeInternal, useTermRepresentation).isEmpty
 
   override protected def withChildren(newChildren: InsertionOrderedSet[DebugExp]): DebugExp =
     withChildrenAndSource(newChildren, dependencySource)

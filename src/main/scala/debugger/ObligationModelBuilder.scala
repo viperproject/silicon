@@ -165,6 +165,10 @@ object ObligationModelBuilder {
   private def assumptionNodes(obl: ProofObligation, filter: DebugNodeFilter): Seq[DebugNode] =
     obl.assumptionsExp.toSeq
       .filter(d => !d.isInternal || filter.includeInternal)
+      // Assumptions that would be displayed as just `true` (see `DebugExp.isTrivial`) carry no information,
+      // unless the user added them.
+      .filter(d => obl.userChanges.assumptions.contains(d.id) ||
+        !d.isTrivial(filter.includeInternal, filter.useTermRepresentation))
       .flatMap(_.toNode(filter))
       .map(n => n.copy(origin = obl.userChanges.assumptions.get(n.id)))
 
