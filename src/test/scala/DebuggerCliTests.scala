@@ -207,6 +207,15 @@ class DebuggerCliTests extends AnyFunSuite {
     assert(showsTrue(output.substring(output.lastIndexOf("Assumptions:"))), output)
   }
 
+  test("marks a freshly added free assumption as used in proof on the very next :prove") {
+    // evalAssumption used to tell the prover about a new free assumption before its own DebugExp (with a proper
+    // id) existed, so it had no label a successful :prove's UNSAT core could report; only a *later* :prove, after
+    // initVerifier replayed it with its real DebugExp, marked it (see SiliconDebugSession.evalAssumption).
+    val output = runCli("forall")(line("af"), line("g(3) > 0"), line("p"))
+    assert(output.contains("PASS: `g(3) > 0` holds"), output)
+    assert(output.contains("(used in proof)"), output)
+  }
+
   test("shows the terms of assumptions whose expression is just true") {
     // With the internal term representation, the bounds are not trivial: their terms are shown.
     val output = runCli("trivialAssumptions")(line("c"), line(""), line(""), line(""), line(""), line("true"), line(""))

@@ -594,8 +594,8 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
                             msgs: mutable.ListBuffer[DebugMessage]): DebugCommandResult =
     if (!assumptionE.isPure) addImpureAssumption(assumptionE, free, o, msgs)
     else evalAssumption(assumptionE, o, free, o.v, msgs) match {
-      case Some((resS, resT, resE, evalAssumptions)) =>
-        val allAssumptions = o.assumptionsExp ++ evalAssumptions + DebugExp.createInstance(assumptionE, resE).withTerm(resT)
+      case Some((resS, debugExp, evalAssumptions)) =>
+        val allAssumptions = o.assumptionsExp ++ evalAssumptions + debugExp
         invalidateCounterexample()
         obl = Some(o.changedBy(s"${if (free) "assume" else "assert"} $assumptionE",
           o.copy(s = resS, assumptionsExp = allAssumptions)))
@@ -970,13 +970,17 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
   }
 
   private def evalAssumption(e: ast.Exp, obl: ProofObligation, isFree: Boolean, v: Verifier,
-                             msgs: mutable.ListBuffer[DebugMessage]): Option[(State, Term, ast.Exp, InsertionOrderedSet[DebugExp])] = {
+                             msgs: mutable.ListBuffer[DebugMessage]): Option[(State, DebugExp, InsertionOrderedSet[DebugExp])] = {
     evalExp(e, obl, v, msgs) flatMap { case (resS, resT, resE, resV, evalAssumptions) =>
       val proved = isFree || resV.decider.prover.assert(resT, None)
       if (proved) {
         msgs += DebugMessage.info("Assumption was added successfully!")
-        resV.asInstanceOf[WorkerVerifier].decider.debuggerAssume(Seq(resT), null)
-        Some((resS, resT, resE, evalAssumptions))
+        // Created before telling the prover about it, so that it can already label it for a later :prove's UNSAT
+        // core (see Decider.debuggerAssume); otherwise this assumption's first :prove could never show it as used,
+        // since it would still have no label to report.
+        val debugExp = DebugExp.createInstance(e, resE).withTerm(resT)
+        resV.asInstanceOf[WorkerVerifier].decider.debuggerAssume(debugExp.getAllTerms(new mutable.HashSet()), debugExp)
+        Some((resS, debugExp, evalAssumptions))
       } else {
         msgs += DebugMessage.error("Fail! Could not prove assumption. Skipping")
         None
