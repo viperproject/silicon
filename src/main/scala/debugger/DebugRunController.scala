@@ -107,6 +107,12 @@ trait DebugRunListener {
   *
   * Debugging should run with a single verifier (`--numberOfParallelVerifiers 1`): with several, several paths
   * would pause at the same time, but only one pause can be shown.
+  *
+  * [[stepBack]]/[[stepForward]] let the user look at an earlier pause of the same verifier again. This never
+  * touches the actual, still-blocked verification: the pauses a verifier already went through are kept (see
+  * [[history]]), each with its own already-opened [[DebugPause.session]], so showing an earlier one again needs no
+  * new prover run, let alone re-executing anything. [[resume]]/[[step]] always continue the real, live pause,
+  * whichever one [[pause]] currently shows.
   */
 class DebugRunController(listener: DebugRunListener) extends DebugHook {
 
@@ -138,6 +144,15 @@ class DebugRunController(listener: DebugRunListener) extends DebugHook {
   private val lastExecuted = mutable.Map.empty[String, (ast.Stmt, StatementLocation)]
 
   /**
+    * The past pauses of each verifier, oldest first, kept so [[stepBack]] can show one again; see [[pushHistory]].
+    * Capped at [[maxHistoryPerVerifier]], since every entry keeps its own prover process alive via its session.
+    */
+  private val history = mutable.Map.empty[String, mutable.ArrayDeque[DebugPause]]
+  private val maxHistoryPerVerifier = 20
+  /** How many pauses [[stepBack]] moved before the live one `currentPause`; 0 means [[pause]] shows it directly. */
+  private var stepsBack = 0
+
+  /**
     * Replaces the breakpoints of `file`.
     *
     * A breakpoint with a condition stops unless the condition is provably false in the state the verification is
@@ -162,16 +177,60 @@ class DebugRunController(listener: DebugRunListener) extends DebugHook {
 
   def pauseOnFailures_=(enabled: Boolean): Unit = _pauseOnFailures = enabled
 
-  def pause: Option[DebugPause] = synchronized(currentPause)
+  /** The pause currently shown: the live one, or an earlier one of the same verifier if [[stepBack]] moved to it. */
+  def pause: Option[DebugPause] = synchronized {
+    if (stepsBack == 0) currentPause
+    else pausedIn.flatMap { case (verifierId, _) => historyEntry(verifierId, stepsBack) }
+  }
 
   def abortReason: Option[String] = aborted
 
-  /** Lets the paused verification continue. */
+  /** Lets the paused verification continue, from the live pause regardless of what [[stepBack]] last showed. */
   def resume(): Unit = synchronized {
-    currentPause.foreach(_.session.close())
+    (currentPause, pausedIn) match {
+      case (Some(p), Some((verifierId, _))) => pushHistory(verifierId, p)
+      case (Some(p), None) => p.session.close()
+      case _ =>
+    }
     currentPause = None
+    stepsBack = 0
     notifyAll()
   }
+
+  /**
+    * Shows the pause before this one in the same verifier's history again, without affecting the real, still-
+    * blocked verification (see the class doc). Returns whether there was an earlier one to show; already at the
+    * oldest one still kept (see [[maxHistoryPerVerifier]]), or not paused at all, this does nothing.
+    */
+  def stepBack(): Boolean = {
+    val moved = synchronized {
+      (currentPause, pausedIn) match {
+        case (Some(_), Some((verifierId, _))) if stepsBack < history.getOrElse(verifierId, mutable.ArrayDeque.empty).size =>
+          stepsBack += 1
+          true
+        case _ => false
+      }
+    }
+    if (moved) notifyPauseChanged()
+    moved
+  }
+
+  /** Undoes one [[stepBack]], towards the live pause. Returns whether it moved. */
+  def stepForward(): Boolean = {
+    val moved = synchronized {
+      if (stepsBack > 0) { stepsBack -= 1; true } else false
+    }
+    if (moved) notifyPauseChanged()
+    moved
+  }
+
+  /** Whether [[stepBack]] would show an earlier pause. */
+  def canStepBack: Boolean = synchronized {
+    pausedIn.exists { case (verifierId, _) => stepsBack < history.getOrElse(verifierId, mutable.ArrayDeque.empty).size }
+  }
+
+  /** Whether [[stepForward]] would move towards the live pause. */
+  def canStepForward: Boolean = synchronized(stepsBack > 0)
 
   /**
     * Lets the paused verification continue up to the next statement that the same verifier executes, i.e. on the
@@ -205,13 +264,21 @@ class DebugRunController(listener: DebugRunListener) extends DebugHook {
   /** Ends the verification: the paused verifier, and every verifier that executes a statement after this, fails. */
   def abort(reason: String): Unit = synchronized {
     if (aborted.isEmpty) aborted = Some(reason)
-    resume()
+    // The run is ending; closing the live pause's session directly, instead of going through resume (which would
+    // keep it in history), avoids keeping its prover alive only to immediately discard it again below.
+    currentPause.foreach(_.session.close())
+    currentPause = None
+    stepsBack = 0
+    closeHistory()
+    notifyAll()
   }
 
   // --- DebugHook ---------------------------------------------------------------------------------------------
 
   override def verificationStarted(program: ast.Program, mv: MainVerifier): Unit = {
     val statuses = synchronized {
+      // A fresh run; a previous one's history (if its sessions were never otherwise closed) is now moot.
+      closeHistory()
       resolver = Some(new BreakpointResolver(program))
       mainVerifier = Some(mv)
       config = Some(mv match {
@@ -376,6 +443,7 @@ class DebugRunController(listener: DebugRunListener) extends DebugHook {
       pauseRequested = false
       currentPause = Some(pause)
       pausedIn = Some((verifierId, depth))
+      stepsBack = 0
     }
     listener.paused(pause)
     synchronized {
@@ -384,4 +452,25 @@ class DebugRunController(listener: DebugRunListener) extends DebugHook {
     }
     aborted.foreach(r => throw new DebugRunAborted(r))
   }
+
+  /** The pause `stepsBack` before the live one in `verifierId`'s history, if kept; see [[history]]. */
+  private def historyEntry(verifierId: String, stepsBack: Int): Option[DebugPause] =
+    history.get(verifierId).flatMap(h => h.lift(h.size - stepsBack))
+
+  /** Remembers `pause`, the verifier's previous pause, for [[stepBack]]; evicts and closes the oldest one kept once
+    * there are more than [[maxHistoryPerVerifier]]. */
+  private def pushHistory(verifierId: String, pause: DebugPause): Unit = {
+    val buf = history.getOrElseUpdate(verifierId, mutable.ArrayDeque.empty)
+    buf.append(pause)
+    while (buf.size > maxHistoryPerVerifier) buf.removeHead().session.close()
+  }
+
+  /** Closes every session kept for [[stepBack]] and forgets them. */
+  private def closeHistory(): Unit = {
+    history.values.foreach(_.foreach(_.session.close()))
+    history.clear()
+  }
+
+  /** Tells the listener about the pause [[stepBack]]/[[stepForward]] just moved to, if any. */
+  private def notifyPauseChanged(): Unit = pause.foreach(listener.paused)
 }

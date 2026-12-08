@@ -1,0 +1,9 @@
+field f: Int
+field g: Int
+
+method test(x: Ref)
+{
+  inhale acc(x.f) && acc(x.g)
+  inhale x.f == 1
+  inhale x.g == 2
+}
