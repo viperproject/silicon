@@ -1,0 +1,8 @@
+field f: Int
+
+method test(x: Ref)
+{
+  inhale acc(x.f)
+  x.f := 0
+  assert false
+}

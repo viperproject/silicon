@@ -856,7 +856,11 @@ object executor extends ExecutionRules {
            val eNew = ast.LocalVarWithVersion(simplifyVariableName(t.id.name), typ)(eRhs.pos, eRhs.info, eRhs.errT)
            val exp = ast.EqCmp(ast.LocalVar(name, typ)(), eRhs)(eRhs.pos, eRhs.info, eRhs.errT)
            val expNew = ast.EqCmp(eNew, rhsExpNew.get)()
-           val debugExp = DebugExp.createInstance(exp, expNew)
+           // A literal/Var rhs only reaches this case because the dependency analysis needs every field value
+           // named, even one that is already a value; hide the resulting trivial assumption, as if ssaifyRhs
+           // had taken the fast path above (which it would, with the analysis off).
+           val isOnlyForDependencyAnalysis = rhs.isInstanceOf[Var] || rhs.isInstanceOf[Literal]
+           val debugExp = DebugExp.createInstance(None, Some(exp), Some(expNew), None, isOnlyForDependencyAnalysis, InsertionOrderedSet.empty)
            (Some(eNew), Some(debugExp))
          } else {
             (None, None)

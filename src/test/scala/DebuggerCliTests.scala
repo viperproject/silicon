@@ -98,6 +98,17 @@ class DebuggerCliTests extends AnyFunSuite {
     assert(!output.contains("(from: "), output)
   }
 
+  test("does not show the fresh symbol a plain field assignment gets under the dependency analysis") {
+    // Before the dependency analysis forced every field assignment's rhs through ssaifyRhs (even one that is
+    // already a literal/Var), `x.f := 0` added no assumption at all; now it must (so the fresh field value has
+    // a name the analysis can track), but showing that to the user would be a regression - it's hidden, like
+    // other internal assumptions, instead (see Executor.ssaifyRhs).
+    val output = runCli("fieldAssignDA", extraArgs = List("--dependencyAnalysis", "computeGraphOnly",
+      "--proverArgs", "proof=true unsat-core=true", "--assertionMode", "pp"))()
+    val assumptions = output.substring(output.indexOf("Assumptions:"))
+    assert(!raw"\[\d+\] f@\d+ == 0".r.findFirstIn(assumptions).isDefined, output)
+  }
+
   test("unfolds and folds a predicate, with the argument on the same line or when asked for it") {
     val output = runCli("fold")(line("u cell(x)"), line("f"), line("cell(x)"), line(":unfold cell(x)"))
     assert(output.contains("Unfolded cell(x"), output)
