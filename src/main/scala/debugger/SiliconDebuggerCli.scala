@@ -53,6 +53,7 @@ class SiliconDebuggerCli(session: SiliconDebugSession,
     while (true) {
       out(s"\nEnter 'q' to quit, 'z' to zoom in on (i.e., show all children of) an assumption, " +
         s"'r' to reset the proof obligation, 'un' to undo the last change, " +
+        s"'ex' to export the session as Viper code, " +
         s"'ra' to remove assumptions or heap chunks, 'af' to add free assumptions, " +
         s"'ap' prove additional assumptions, 'p' to execute proof, 'x' to show a counterexample, " +
         s"'u' to unfold or 'f' to fold a predicate, 'cs' to switch to a case of the last fold or unfold, " +
@@ -67,6 +68,7 @@ class SiliconDebuggerCli(session: SiliconDebugSession,
           case "z" | "zoom" => zoom()
           case "r" | "reset" => report(session.reset())
           case "un" | "undo" => report(session.undo())
+          case "ex" | "export" => exportSession()
           case "ra" | "remove" | "remove assumption" => removeAssumptions()
           case "af" | "assume" | "add free assumption" => addAssumption(free = true)
           case "ap" | "assert" | "add and prove assumption" => addAssumption(free = false)
@@ -173,6 +175,11 @@ class SiliconDebuggerCli(session: SiliconDebugSession,
       return
     }
     report(session.addAssumption(userInput, free))
+  }
+
+  private def exportSession(): Unit = session.exportSession() match {
+    case Left(error) => out(error)
+    case Right(code) => out(s"Insert at the stop location:\n$code")
   }
 
   private def setTimeout(): Unit = {

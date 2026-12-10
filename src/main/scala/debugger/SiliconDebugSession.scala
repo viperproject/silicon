@@ -57,11 +57,11 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
   private var cases: Seq[(String, ProofObligation)] = Seq.empty
 
   /**
-    * The obligation before each command that changed it so far (most recent first), paired with the command's own
-    * description, e.g. "unfold list(x)"; see [[undo]]. Cleared whenever there is nothing meaningful left to undo to:
-    * when a new obligation is opened and by [[reset]], which already discards all changes on its own.
+    * The obligation before each command that changed it so far (most recent first), paired with the step itself;
+    * see [[undo]] and [[exportSession]]. Cleared whenever there is nothing meaningful left to undo to: when a new
+    * obligation is opened and by [[reset]], which already discards all changes on its own.
     */
-  private var oblHistory: List[(String, ProofObligation)] = Nil
+  private var oblHistory: List[(SiliconDebugSession.DebugStep, ProofObligation)] = Nil
 
   /** The model of the last failed proof attempt, if one is available; see [[CounterexampleModel]]. */
   private var counterexample: Option[CounterexampleModel] = None
@@ -263,7 +263,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     }
     val stmt = if (unfold) ast.Unfold(pap)(pap.pos) else ast.Fold(pap)(pap.pos)
     val command = s"${if (unfold) "unfold" else "fold"} ${if (pap.perm.isInstanceOf[ast.FullPerm]) pap.loc else pap}"
-    execStatement(stmt, command, o, msgs)(
+    execStatement(stmt, command, free = false, o, msgs)(
       failed = reason => s"${if (unfold) "Unfolding" else "Folding"} ${pap.loc} failed: $reason",
       succeeded = s"${if (unfold) "Unfolded" else "Folded"} ${pap.loc}.",
       infeasible = s"No case of ${pap.loc} is feasible: the assumptions are contradictory after this statement.")
@@ -278,7 +278,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
   private def addImpureAssumption(e: ast.Exp, free: Boolean, o: ProofObligation,
                                   msgs: mutable.ListBuffer[DebugMessage]): DebugCommandResult = {
     val stmt = if (free) ast.Inhale(e)(e.pos) else ast.Assert(e)(e.pos)
-    execStatement(stmt, s"${if (free) "assume" else "assert"} $e", o, msgs)(
+    execStatement(stmt, s"${if (free) "assume" else "assert"} $e", free, o, msgs)(
       failed = reason => s"Fail! Could not prove $e: $reason",
       succeeded = if (free) s"Added $e to the state." else s"Proved $e and added it to the assumptions.",
       infeasible = s"The state is infeasible after adding $e, e.g. because it adds more permission than the state " +
@@ -294,7 +294,8 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     * Since the heap may change, the failed assertion the obligation was opened for may no longer describe the failed
     * check; [[prove]] checks it again in the current state.
     */
-  private def execStatement(stmt: ast.Stmt, command: String, o: ProofObligation, msgs: mutable.ListBuffer[DebugMessage])
+  private def execStatement(stmt: ast.Stmt, command: String, free: Boolean, o: ProofObligation,
+                            msgs: mutable.ListBuffer[DebugMessage])
                            (failed: String => String, succeeded: String, infeasible: String): DebugCommandResult = {
     val v = o.v
     val emitsBefore = v.decider.prover.getAllEmits().size
@@ -340,7 +341,10 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
           msgs += DebugMessage.info(s"This produced ${newCases.size} cases; showing case 1. Use :case <n> to switch:\n" +
             newCases.zipWithIndex.map { case ((d, _), i) => s"  [${i + 1}] $d" }.mkString("\n"))
         }
-        pushHistory(command, o)
+        val step =
+          if (free) SiliconDebugSession.DebugStep.FreeAssumption(command)
+          else SiliconDebugSession.DebugStep.Statement(command, if (newCases.size > 1) Some(newCases.head._1) else None)
+        pushHistory(step, o)
         obl = Some(initVerifier(newCases.head._2, v.decider.prover.name, lastSolverOptions, msgs))
         result(msgs)
     }
@@ -355,7 +359,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     } else {
       msgs += DebugMessage.info(s"Showing case $n: ${cases(n - 1)._1}. Changes to the previous case were discarded.")
       invalidateCounterexample()
-      pushHistory(s"case $n", o)
+      pushHistory(SiliconDebugSession.DebugStep.Case(n, cases(n - 1)._1), o)
       obl = Some(initVerifier(cases(n - 1)._2, o.v.decider.prover.name, lastSolverOptions, msgs))
       result(msgs)
     }
@@ -384,13 +388,45 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     oblHistory match {
       case Nil =>
         DebugCommandResult.error("There is nothing to undo.")
-      case (command, previous) :: rest =>
+      case (step, previous) :: rest =>
         oblHistory = rest
         cases = Seq.empty
         invalidateCounterexample()
-        msgs += DebugMessage.info(s"Undid '$command'.")
+        msgs += DebugMessage.info(s"Undid '${step.description}'.")
         obl = Some(initVerifier(previous, previous.v.decider.prover.name, lastSolverOptions, msgs))
         result(msgs)
+    }
+  }
+
+  /**
+    * Turns every change made to the current obligation so far into Viper statements with the same effect, meant to
+    * be inserted at the location the verification stopped at: folds, unfolds, and proved assertions are replayed as
+    * is, and a `:case` selection becomes an `if` around what follows in that branch (there is nothing to put in an
+    * `else`, since the user only ever explored one branch forward in time).
+    *
+    * Refuses (`Left`) if the session relied on anything that was not actually established by the program: a free
+    * assumption (`:assume`/`:af`, which only inhales - see [[addImpureAssumption]]) or a `:remove`, either of which
+    * would make the exported code unsound if simply replayed. Also refuses `:instantiate` and `:witness`, since
+    * turning them into `assert`s would need to also declare the witness's fresh variable at the target to stay
+    * well-formed; a possible future extension (see the debugger backlog's item on this feature).
+    */
+  def exportSession(): Either[String, String] = {
+    val steps = oblHistory.reverse.map(_._1)
+    def refuse(step: SiliconDebugSession.DebugStep, why: String) =
+      s"Cannot export this session as code: it ${why}, at '${step.description}'."
+    steps.collectFirst {
+      case s @ SiliconDebugSession.DebugStep.FreeAssumption(_) =>
+        refuse(s, "assumed something without proving it (:assume/:af)")
+      case s @ SiliconDebugSession.DebugStep.Remove(_) =>
+        refuse(s, "removed an assumption or heap chunk (:remove)")
+      case s @ SiliconDebugSession.DebugStep.Instantiate(_, _) =>
+        refuse(s, "instantiated a quantifier (:instantiate), which exporting does not support yet")
+      case s @ SiliconDebugSession.DebugStep.Witness(_) =>
+        refuse(s, "obtained a witness (:witness), which exporting does not support yet")
+    } match {
+      case Some(error) => Left(error)
+      case None if steps.isEmpty => Left("Nothing has changed yet; there is nothing to export.")
+      case None => Right(SiliconDebugSession.renderSteps(steps))
     }
   }
 
@@ -438,7 +474,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
         if (chunkNumbers.isEmpty) o
         else o.removeChunks(chunkNumbers).copy(assertionOutdated = o.assertionOutdated || !isPaused)
       val targets = (assumptionIds.map(_.toString) ++ chunkNumbers.map(n => s"h$n")).mkString(", ")
-      pushHistory(s"remove $targets", o)
+      pushHistory(SiliconDebugSession.DebugStep.Remove(targets), o)
       obl = Some(initVerifier(withoutChunks.removeAssumptions(assumptionIds), o.v.decider.prover.name, lastSolverOptions, msgs))
       result(msgs)
     }
@@ -569,7 +605,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
               forall.instantiateExp(args), forall.instantiate(ts))
             v.asInstanceOf[WorkerVerifier].decider.debuggerAssume(instance.term.toSeq, instance)
             invalidateCounterexample()
-            pushHistory(s"instantiate [$id] with $bindings", o)
+            pushHistory(SiliconDebugSession.DebugStep.Instantiate(id, bindings), o)
             obl = Some(o.changedBy(s"instantiate [$id] with $bindings", o.copy(s = s1,
               proverEmits = o.proverEmits ++ newEmits, assumptionsExp = o.assumptionsExp ++ pcs.assumptionExps + instance)))
             msgs += DebugMessage.info(s"Added [${instance.id}], the instance of [$id] with $bindings.")
@@ -620,7 +656,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
           r.typechecker.debugVariableTypes.get(d.name).foreach(t => r.typechecker.debugVariableTypes += (n -> t))
         }
         invalidateCounterexample()
-        pushHistory(s"witness of [$id]", o)
+        pushHistory(SiliconDebugSession.DebugStep.Witness(id), o)
         obl = Some(o.changedBy(s"witness of [$id]", o.copy(s = o.s.copy(g = store),
           proverEmits = o.proverEmits ++ newEmits, assumptionsExp = o.assumptionsExp + witness)))
         msgs += DebugMessage.info(s"Added [${witness.id}], the witness $names of [$id]: ${witness.finalExp.getOrElse(witness.term.get)}")
@@ -635,7 +671,9 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
       case Some((resS, debugExp, evalAssumptions)) =>
         val allAssumptions = o.assumptionsExp ++ evalAssumptions + debugExp
         invalidateCounterexample()
-        pushHistory(s"${if (free) "assume" else "assert"} $assumptionE", o)
+        pushHistory(
+          if (free) SiliconDebugSession.DebugStep.FreeAssumption(s"assume $assumptionE")
+          else SiliconDebugSession.DebugStep.Statement(s"assert $assumptionE", branchCondition = None), o)
         obl = Some(o.changedBy(s"${if (free) "assume" else "assert"} $assumptionE",
           o.copy(s = resS, assumptionsExp = allAssumptions)))
         result(msgs)
@@ -834,9 +872,9 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     currentWorker = None
   }
 
-  /** Records that `command` is about to replace `previous` as the current obligation; see [[undo]]. */
-  private def pushHistory(command: String, previous: ProofObligation): Unit =
-    oblHistory = (command, previous) :: oblHistory
+  /** Records that `step` is about to replace `previous` as the current obligation; see [[undo]]. */
+  private def pushHistory(step: SiliconDebugSession.DebugStep, previous: ProofObligation): Unit =
+    oblHistory = (step, previous) :: oblHistory
 
   private def newDebugResolver(): Option[DebugResolver] =
     for (r <- resolver; pp <- pprogram) yield new DebugResolver(pp, r.names)
@@ -1035,6 +1073,75 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
 
 object SiliconDebugSession {
   val proverNames: Seq[String] = Seq(Z3ProverStdIO.name, Cvc5ProverStdIO.name)
+
+  /**
+    * A user command that changed the proof obligation, kept in [[SiliconDebugSession.oblHistory]] so that
+    * [[SiliconDebugSession.undo]] can name it and [[SiliconDebugSession.exportSession]] can turn it back into
+    * Viper code.
+    */
+  private[debugger] sealed trait DebugStep { def description: String }
+  private[debugger] object DebugStep {
+    /**
+      * A fold, unfold, or proved/inhaled assertion: `code` is already valid Viper statement syntax (e.g.
+      * "unfold list(x)" or "assert x.f > 0"), replayed as is by [[SiliconDebugSession.exportSession]].
+      * `branchCondition` is the condition of the case ([[SiliconDebugSession.cases]]) that became current, if
+      * executing `code` produced more than one; "no conditions" means the chosen case had a trivially true one.
+      */
+    case class Statement(code: String, branchCondition: Option[String]) extends DebugStep {
+      def description: String = code
+    }
+    /** Switched to case `n` of the last fold/unfold/assertion's [[SiliconDebugSession.cases]], whose condition was `condition`. */
+    case class Case(n: Int, condition: String) extends DebugStep {
+      def description: String = s"case $n"
+    }
+    /** A free assumption (`:assume`/`:af`, i.e. an inhale): not actually proved, so it cannot be exported as code. */
+    case class FreeAssumption(code: String) extends DebugStep {
+      def description: String = code
+    }
+    /** A `:remove`: exporting it would replay a session that relies on discarding something the program established. */
+    case class Remove(targets: String) extends DebugStep {
+      def description: String = s"remove $targets"
+    }
+    /** An `:instantiate`: not exportable yet, see the debugger backlog's item on exporting a session as code. */
+    case class Instantiate(id: Int, bindings: String) extends DebugStep {
+      def description: String = s"instantiate [$id] with $bindings"
+    }
+    /** A `:witness`: not exportable yet, for the same reason as [[Instantiate]]. */
+    case class Witness(id: Int) extends DebugStep {
+      def description: String = s"witness of [$id]"
+    }
+  }
+
+  /**
+    * Renders `steps` (in the order they were executed) as Viper code; see [[SiliconDebugSession.exportSession]].
+    * Assumes none of them is a [[DebugStep.FreeAssumption]], [[DebugStep.Remove]], [[DebugStep.Instantiate]], or
+    * [[DebugStep.Witness]] - exportSession already refuses a session that has any of those.
+    */
+  private def renderSteps(steps: Seq[DebugStep]): String = {
+    val lines = mutable.ArrayBuffer.empty[String]
+    var depth = 0
+    // The line (if any) of the most recently opened `if`, which a following :case rewrites rather than nesting
+    // further into, since it switches which case of the very same fold/unfold/assertion is shown, not a new one.
+    var openIf: Option[Int] = None
+    def indent(d: Int) = "  " * d
+    def ifLine(condition: String) = s"${indent(depth - 1)}if (${if (condition == "no conditions") "true" else condition}) {"
+    steps.foreach {
+      case DebugStep.Statement(code, branchCondition) =>
+        lines += indent(depth) + code
+        openIf = None
+        branchCondition.foreach { condition =>
+          depth += 1
+          lines += ifLine(condition)
+          openIf = Some(lines.length - 1)
+        }
+      case DebugStep.Case(_, condition) =>
+        openIf.foreach(i => lines(i) = ifLine(condition))
+      case other =>
+        sys.error(s"exportSession should have refused a session with ${other.description}")
+    }
+    while (depth > 0) { depth -= 1; lines += indent(depth) + "}" }
+    lines.mkString("\n")
+  }
 
   /** The ids of the top-level assumptions a successful `:prove`'s UNSAT core shows Z3 actually used; see
     * `DebugExp.unsatCoreLabel` and [[SiliconDebugSession.prove]]. */

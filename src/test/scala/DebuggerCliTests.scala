@@ -176,6 +176,38 @@ class DebuggerCliTests extends AnyFunSuite {
     assert(output.contains("There is nothing to undo."), output)
   }
 
+  test("exports unfolds and proved assertions as Viper code") {
+    val output = runCli("fold")(line("u cell(x)"), line("ap"), line("1 < 2"), line(":export"))
+    val code = output.substring(output.indexOf("Insert at the stop location:"))
+    assert(code.contains("unfold cell(x)"), code)
+    assert(code.contains("assert 1 < 2"), code)
+  }
+
+  test("refuses to export a session that relied on a free assumption") {
+    val output = runCli("fold")(line("af"), line("true"), line(":export"))
+    assert(output.contains("Cannot export this session as code"), output)
+    assert(output.contains("assume true"), output)
+  }
+
+  test("refuses to export a session that removed something") {
+    val output = runCli("fold")(line("ra"), line("h1"), line(":export"))
+    assert(output.contains("Cannot export this session as code"), output)
+    assert(output.contains("remove h1"), output)
+  }
+
+  test("reports that there is nothing to export yet") {
+    val output = runCli("fold")(line(":export"))
+    assert(output.contains("Nothing has changed yet"), output)
+  }
+
+  test("exports a :case selection as an if around what follows in that branch") {
+    val output = runCli("cases")(line("u cond(x, b)"), line(":case 2"), line(":export"))
+    val code = output.substring(output.lastIndexOf("Insert at the stop location:"))
+    assert(code.contains("unfold cond(x, b)"), code)
+    assert(code.contains("if ("), code)
+    assert(code.contains("}"), code)
+  }
+
   test("switches between the cases of an unfold, as the debugger's message suggests") {
     val output = runCli("cases")(line("u cond(x, b)"), line(":case 2"), line("cs"), line("1"), line("cs 3"), line("cs two"))
     assert(output.contains("This produced 2 cases"), output)
