@@ -153,6 +153,29 @@ class DebuggerCliTests extends AnyFunSuite {
     assert(!output.contains("Unfolded"), output)
   }
 
+  test("undoes the last change, and reports when there is nothing left to undo") {
+    val output = runCli("fold")(line("u cell(x)"), line(":undo"), line(":undo"))
+    assert(output.contains("Unfolded cell(x"), output)
+    assert(output.contains("Undid 'unfold cell(x"), output)
+    // Undoing the unfold restores the original, folded state.
+    assert(output.contains("[h1] acc(cell(x@1), write)"), output)
+    assert(output.contains("There is nothing to undo."), output)
+  }
+
+  test("undoes several changes, one at a time, including a case selection") {
+    val output = runCli("cases")(line("u cond(x, b)"), line(":case 2"), line(":undo"), line(":undo"), line(":undo"))
+    assert(output.contains("Showing case 2:"), output)
+    assert(output.contains("Undid 'case 2'."), output)
+    assert(output.contains("Undid 'unfold cond(x, b)'."), output)
+    assert(output.contains("There is nothing to undo."), output)
+  }
+
+  test(":reset leaves nothing for :undo to undo to") {
+    val output = runCli("fold")(line("u cell(x)"), line("r"), line(":undo"))
+    assert(output.contains("Unfolded cell(x"), output)
+    assert(output.contains("There is nothing to undo."), output)
+  }
+
   test("switches between the cases of an unfold, as the debugger's message suggests") {
     val output = runCli("cases")(line("u cond(x, b)"), line(":case 2"), line("cs"), line("1"), line("cs 3"), line("cs two"))
     assert(output.contains("This produced 2 cases"), output)

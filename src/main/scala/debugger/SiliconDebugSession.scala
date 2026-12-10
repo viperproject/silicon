@@ -56,6 +56,13 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
   /** The cases the last fold or unfold produced, if it branched: what distinguishes each, and its obligation. */
   private var cases: Seq[(String, ProofObligation)] = Seq.empty
 
+  /**
+    * The obligation before each command that changed it so far (most recent first), paired with the command's own
+    * description, e.g. "unfold list(x)"; see [[undo]]. Cleared whenever there is nothing meaningful left to undo to:
+    * when a new obligation is opened and by [[reset]], which already discards all changes on its own.
+    */
+  private var oblHistory: List[(String, ProofObligation)] = Nil
+
   /** The model of the last failed proof attempt, if one is available; see [[CounterexampleModel]]. */
   private var counterexample: Option[CounterexampleModel] = None
 
@@ -168,6 +175,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
           val initialized = initVerifier(newObl, Z3ProverStdIO.name, lastSolverOptions, msgs)
           obl = Some(initialized)
           originalObl = Some(initialized)
+          oblHistory = Nil
           result(msgs)
       }
     }
@@ -209,6 +217,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     val initialized = initVerifier(newObl, Z3ProverStdIO.name, lastSolverOptions, msgs)
     obl = Some(initialized)
     originalObl = Some(initialized)
+    oblHistory = Nil
     result(msgs)
   }
 
@@ -331,6 +340,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
           msgs += DebugMessage.info(s"This produced ${newCases.size} cases; showing case 1. Use :case <n> to switch:\n" +
             newCases.zipWithIndex.map { case ((d, _), i) => s"  [${i + 1}] $d" }.mkString("\n"))
         }
+        pushHistory(command, o)
         obl = Some(initVerifier(newCases.head._2, v.decider.prover.name, lastSolverOptions, msgs))
         result(msgs)
     }
@@ -345,6 +355,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     } else {
       msgs += DebugMessage.info(s"Showing case $n: ${cases(n - 1)._1}. Changes to the previous case were discarded.")
       invalidateCounterexample()
+      pushHistory(s"case $n", o)
       obl = Some(initVerifier(cases(n - 1)._2, o.v.decider.prover.name, lastSolverOptions, msgs))
       result(msgs)
     }
@@ -353,11 +364,34 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
   /** Discards all changes made to the current obligation. */
   def reset(): DebugCommandResult = withObligation { (_, msgs) =>
     cases = Seq.empty
+    oblHistory = Nil
     lastSolverOptions = None
     invalidateCounterexample()
     val base = originalObl.get
     obl = Some(initVerifier(base, base.v.decider.prover.name, lastSolverOptions, msgs))
     result(msgs)
+  }
+
+  /** Whether [[undo]] has anything to undo to. */
+  def canUndo: Boolean = oblHistory.nonEmpty
+
+  /**
+    * Undoes the last debugger command that changed the current obligation: a fold, unfold, assume, assert, remove,
+    * instantiate, witness, or case selection. Repeated calls keep undoing further back, down to the obligation
+    * [[reset]] would restore (which also clears what there is left to undo, since there is nothing before it).
+    */
+  def undo(): DebugCommandResult = withObligation { (_, msgs) =>
+    oblHistory match {
+      case Nil =>
+        DebugCommandResult.error("There is nothing to undo.")
+      case (command, previous) :: rest =>
+        oblHistory = rest
+        cases = Seq.empty
+        invalidateCounterexample()
+        msgs += DebugMessage.info(s"Undid '$command'.")
+        obl = Some(initVerifier(previous, previous.v.decider.prover.name, lastSolverOptions, msgs))
+        result(msgs)
+    }
   }
 
   /** The children of the node with the given id; the counterpart of the CLI's "zoom" command. */
@@ -403,6 +437,8 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
       val withoutChunks =
         if (chunkNumbers.isEmpty) o
         else o.removeChunks(chunkNumbers).copy(assertionOutdated = o.assertionOutdated || !isPaused)
+      val targets = (assumptionIds.map(_.toString) ++ chunkNumbers.map(n => s"h$n")).mkString(", ")
+      pushHistory(s"remove $targets", o)
       obl = Some(initVerifier(withoutChunks.removeAssumptions(assumptionIds), o.v.decider.prover.name, lastSolverOptions, msgs))
       result(msgs)
     }
@@ -533,6 +569,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
               forall.instantiateExp(args), forall.instantiate(ts))
             v.asInstanceOf[WorkerVerifier].decider.debuggerAssume(instance.term.toSeq, instance)
             invalidateCounterexample()
+            pushHistory(s"instantiate [$id] with $bindings", o)
             obl = Some(o.changedBy(s"instantiate [$id] with $bindings", o.copy(s = s1,
               proverEmits = o.proverEmits ++ newEmits, assumptionsExp = o.assumptionsExp ++ pcs.assumptionExps + instance)))
             msgs += DebugMessage.info(s"Added [${instance.id}], the instance of [$id] with $bindings.")
@@ -583,6 +620,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
           r.typechecker.debugVariableTypes.get(d.name).foreach(t => r.typechecker.debugVariableTypes += (n -> t))
         }
         invalidateCounterexample()
+        pushHistory(s"witness of [$id]", o)
         obl = Some(o.changedBy(s"witness of [$id]", o.copy(s = o.s.copy(g = store),
           proverEmits = o.proverEmits ++ newEmits, assumptionsExp = o.assumptionsExp + witness)))
         msgs += DebugMessage.info(s"Added [${witness.id}], the witness $names of [$id]: ${witness.finalExp.getOrElse(witness.term.get)}")
@@ -597,6 +635,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
       case Some((resS, debugExp, evalAssumptions)) =>
         val allAssumptions = o.assumptionsExp ++ evalAssumptions + debugExp
         invalidateCounterexample()
+        pushHistory(s"${if (free) "assume" else "assert"} $assumptionE", o)
         obl = Some(o.changedBy(s"${if (free) "assume" else "assert"} $assumptionE",
           o.copy(s = resS, assumptionsExp = allAssumptions)))
         result(msgs)
@@ -759,6 +798,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     stopCurrentWorker()
     obl = None
     originalObl = None
+    oblHistory = Nil
     counterexample = None
   }
 
@@ -793,6 +833,10 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     currentWorker.foreach(w => try w.stop() catch { case _: Throwable => })
     currentWorker = None
   }
+
+  /** Records that `command` is about to replace `previous` as the current obligation; see [[undo]]. */
+  private def pushHistory(command: String, previous: ProofObligation): Unit =
+    oblHistory = (command, previous) :: oblHistory
 
   private def newDebugResolver(): Option[DebugResolver] =
     for (r <- resolver; pp <- pprogram) yield new DebugResolver(pp, r.names)
