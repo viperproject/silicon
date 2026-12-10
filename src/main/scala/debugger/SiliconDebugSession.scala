@@ -53,8 +53,9 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
   private var lastSolverOptions: Option[String] = None
   private var closed: Boolean = false
 
-  /** The cases the last fold or unfold produced, if it branched: what distinguishes each, and its obligation. */
-  private var cases: Seq[(String, ProofObligation)] = Seq.empty
+  /** The cases the last fold or unfold produced, if it branched: the condition that distinguishes each (an
+    * [[ast.TrueLit]] if it is trivially true), and its obligation. */
+  private var cases: Seq[(ast.Exp, ProofObligation)] = Seq.empty
 
   /**
     * The obligation before each command that changed it so far (most recent first), paired with the step itself;
@@ -325,8 +326,9 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
       case _ =>
         val newCases = outcomes.toSeq.map { case (s1, pcs) =>
           val conditions = pcs.branchConditionExps.toSeq.map(bce => bce._1 -> bce._2.getOrElse(bce._1))
-          val description = conditions.map(_._2.toString).filterNot(_ == "true").mkString(" && ")
-          (if (description.isEmpty) "no conditions" else description) -> o.changedBy(command, o.copy(
+          val condition = conditions.map(_._2).filterNot(_.isInstanceOf[ast.TrueLit]).reduceOption(ast.And(_, _)())
+            .getOrElse(ast.TrueLit()())
+          condition -> o.changedBy(command, o.copy(
             s = s1,
             proverEmits = o.proverEmits ++ newEmits,
             branchConditions = o.branchConditions ++ pcs.branchConditions.toSeq,
@@ -339,11 +341,11 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
         msgs += DebugMessage.info(succeeded)
         if (newCases.size > 1) {
           msgs += DebugMessage.info(s"This produced ${newCases.size} cases; showing case 1. Use :case <n> to switch:\n" +
-            newCases.zipWithIndex.map { case ((d, _), i) => s"  [${i + 1}] $d" }.mkString("\n"))
+            newCases.zipWithIndex.map { case ((d, _), i) => s"  [${i + 1}] ${SiliconDebugSession.describeCondition(d)}" }.mkString("\n"))
         }
         val step =
           if (free) SiliconDebugSession.DebugStep.FreeAssumption(command)
-          else SiliconDebugSession.DebugStep.Statement(command, if (newCases.size > 1) Some(newCases.head._1) else None)
+          else SiliconDebugSession.DebugStep.Statement(stmt, command, if (newCases.size > 1) Some(newCases.head._1) else None)
         pushHistory(step, o)
         obl = Some(initVerifier(newCases.head._2, v.decider.prover.name, lastSolverOptions, msgs))
         result(msgs)
@@ -357,7 +359,8 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
         if (cases.isEmpty) "The last fold or unfold did not produce several cases."
         else s"There are only ${cases.size} cases.")
     } else {
-      msgs += DebugMessage.info(s"Showing case $n: ${cases(n - 1)._1}. Changes to the previous case were discarded.")
+      msgs += DebugMessage.info(s"Showing case $n: ${SiliconDebugSession.describeCondition(cases(n - 1)._1)}. " +
+        "Changes to the previous case were discarded.")
       invalidateCounterexample()
       pushHistory(SiliconDebugSession.DebugStep.Case(n, cases(n - 1)._1), o)
       obl = Some(initVerifier(cases(n - 1)._2, o.v.decider.prover.name, lastSolverOptions, msgs))
@@ -673,7 +676,8 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
         invalidateCounterexample()
         pushHistory(
           if (free) SiliconDebugSession.DebugStep.FreeAssumption(s"assume $assumptionE")
-          else SiliconDebugSession.DebugStep.Statement(s"assert $assumptionE", branchCondition = None), o)
+          else SiliconDebugSession.DebugStep.Statement(ast.Assert(assumptionE)(assumptionE.pos),
+            s"assert $assumptionE", branchCondition = None), o)
         obl = Some(o.changedBy(s"${if (free) "assume" else "assert"} $assumptionE",
           o.copy(s = resS, assumptionsExp = allAssumptions)))
         result(msgs)
@@ -1082,16 +1086,14 @@ object SiliconDebugSession {
   private[debugger] sealed trait DebugStep { def description: String }
   private[debugger] object DebugStep {
     /**
-      * A fold, unfold, or proved/inhaled assertion: `code` is already valid Viper statement syntax (e.g.
-      * "unfold list(x)" or "assert x.f > 0"), replayed as is by [[SiliconDebugSession.exportSession]].
+      * A fold, unfold, or proved/inhaled assertion: `stmt` is the actual statement that was executed (see
+      * [[SiliconDebugSession.execStatement]]), replayed as is by [[SiliconDebugSession.exportSession]].
       * `branchCondition` is the condition of the case ([[SiliconDebugSession.cases]]) that became current, if
-      * executing `code` produced more than one; "no conditions" means the chosen case had a trivially true one.
+      * executing it produced more than one; an [[ast.TrueLit]] means the chosen case had a trivially true one.
       */
-    case class Statement(code: String, branchCondition: Option[String]) extends DebugStep {
-      def description: String = code
-    }
+    case class Statement(stmt: ast.Stmt, description: String, branchCondition: Option[ast.Exp]) extends DebugStep
     /** Switched to case `n` of the last fold/unfold/assertion's [[SiliconDebugSession.cases]], whose condition was `condition`. */
-    case class Case(n: Int, condition: String) extends DebugStep {
+    case class Case(n: Int, condition: ast.Exp) extends DebugStep {
       def description: String = s"case $n"
     }
     /** A free assumption (`:assume`/`:af`, i.e. an inhale): not actually proved, so it cannot be exported as code. */
@@ -1113,34 +1115,37 @@ object SiliconDebugSession {
   }
 
   /**
-    * Renders `steps` (in the order they were executed) as Viper code; see [[SiliconDebugSession.exportSession]].
-    * Assumes none of them is a [[DebugStep.FreeAssumption]], [[DebugStep.Remove]], [[DebugStep.Instantiate]], or
-    * [[DebugStep.Witness]] - exportSession already refuses a session that has any of those.
+    * Renders `steps` (in the order they were executed) as Viper code, by building the actual [[ast.Stmt]]s a
+    * program would have and pretty-printing them; see [[SiliconDebugSession.exportSession]]. Assumes none of them
+    * is a [[DebugStep.FreeAssumption]], [[DebugStep.Remove]], [[DebugStep.Instantiate]], or [[DebugStep.Witness]] -
+    * exportSession already refuses a session that has any of those.
     */
   private def renderSteps(steps: Seq[DebugStep]): String = {
-    val lines = mutable.ArrayBuffer.empty[String]
-    var depth = 0
-    // The line (if any) of the most recently opened `if`, which a following :case rewrites rather than nesting
-    // further into, since it switches which case of the very same fold/unfold/assertion is shown, not a new one.
-    var openIf: Option[Int] = None
-    def indent(d: Int) = "  " * d
-    def ifLine(condition: String) = s"${indent(depth - 1)}if (${if (condition == "no conditions") "true" else condition}) {"
-    steps.foreach {
-      case DebugStep.Statement(code, branchCondition) =>
-        lines += indent(depth) + code
-        openIf = None
-        branchCondition.foreach { condition =>
-          depth += 1
-          lines += ifLine(condition)
-          openIf = Some(lines.length - 1)
-        }
-      case DebugStep.Case(_, condition) =>
-        openIf.foreach(i => lines(i) = ifLine(condition))
-      case other =>
+    // A branching statement's continuation (everything after the :case, if any, that chose among its cases) is
+    // nested in the then-branch of an `if`; there is nothing to put in the `else`, since the user only ever
+    // explored one branch forward in time, and an empty Seqn's else prints as no `else` clause at all.
+    def noElse = ast.Seqn(Nil, Nil)()
+    def go(remaining: Seq[DebugStep]): Seq[ast.Stmt] = remaining match {
+      case Seq() => Seq.empty
+      case DebugStep.Statement(stmt, _, None) +: rest =>
+        stmt +: go(rest)
+      case DebugStep.Statement(stmt, _, Some(branchCondition)) +: rest =>
+        // A following :case switches which case of this very statement is current, rather than nesting into a
+        // case of its own; only the last one (if the user switched more than once) still matters.
+        val (ownCases, afterCases) = rest.span(_.isInstanceOf[DebugStep.Case])
+        val condition = ownCases.collect { case DebugStep.Case(_, c) => c }.lastOption.getOrElse(branchCondition)
+        Seq(stmt, ast.If(condition, ast.Seqn(go(afterCases), Nil)(), noElse)())
+      case other +: _ =>
         sys.error(s"exportSession should have refused a session with ${other.description}")
     }
-    while (depth > 0) { depth -= 1; lines += indent(depth) + "}" }
-    lines.mkString("\n")
+    ast.Seqn(go(steps), Nil)().toString
+  }
+
+  /** How a case's condition (see [[SiliconDebugSession.cases]]) is shown to the user: a trivially true one reads
+    * better as "no conditions" than as the literal `true`. */
+  private def describeCondition(e: ast.Exp): String = e match {
+    case _: ast.TrueLit => "no conditions"
+    case _ => e.toString
   }
 
   /** The ids of the top-level assumptions a successful `:prove`'s UNSAT core shows Z3 actually used; see

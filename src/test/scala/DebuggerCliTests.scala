@@ -179,7 +179,7 @@ class DebuggerCliTests extends AnyFunSuite {
   test("exports unfolds and proved assertions as Viper code") {
     val output = runCli("fold")(line("u cell(x)"), line("ap"), line("1 < 2"), line(":export"))
     val code = output.substring(output.indexOf("Insert at the stop location:"))
-    assert(code.contains("unfold cell(x)"), code)
+    assert(code.contains("unfold acc(cell(x), write)"), code)
     assert(code.contains("assert 1 < 2"), code)
   }
 
@@ -203,7 +203,7 @@ class DebuggerCliTests extends AnyFunSuite {
   test("exports a :case selection as an if around what follows in that branch") {
     val output = runCli("cases")(line("u cond(x, b)"), line(":case 2"), line(":export"))
     val code = output.substring(output.lastIndexOf("Insert at the stop location:"))
-    assert(code.contains("unfold cond(x, b)"), code)
+    assert(code.contains("unfold acc(cond(x, b), write)"), code)
     assert(code.contains("if ("), code)
     assert(code.contains("}"), code)
   }
