@@ -178,7 +178,7 @@ object chunkSupporter extends ChunkSupportRules {
       val interpreter = new NonQuantifiedPropertyInterpreter(heap.values, v)
       val resource = Resources.resourceDescriptions(chunk.resourceID)
       val pathCond = interpreter.buildPathConditionsForChunk(chunk, resource.instanceProperties(s.mayAssumeUpperBounds))
-      pathCond.foreach(p => v.decider.assume(p._1, Option.when(debugOn)(DebugExp.createInstance(p._2, p._2)), analysisInfos))
+      pathCond.foreach(p => v.decider.assume(p._1, p._2, analysisInfos))
     }
 
     findChunk[NonQuantifiedChunk](h.values, id, args, v, analysisInfos) match {
@@ -205,7 +205,7 @@ object chunkSupporter extends ChunkSupportRules {
         } else {
           if (v.decider.check(ch.perm !== NoPerm, Verifier.config.checkTimeout(), analysisInfos)) {
             val constraintExp = permsExp.map(pe => ast.PermLtCmp(pe, ch.permExp.get)(pe.pos, pe.info, pe.errT))
-            v.decider.assume(PermLess(perms, ch.perm), Option.when(debugOn)(DebugExp.createInstance(constraintExp, constraintExp)), analysisInfos)
+            v.decider.assume(PermLess(perms, ch.perm), Option.when(debugOn)(DebugExp.awaitTerm(constraintExp, constraintExp)), analysisInfos)
             val newPermExp = permsExp.map(pe => ast.PermSub(ch.permExp.get, pe)(pe.pos, pe.info, pe.errT))
             val newChunk = v.chunkFactory.withPermNonQuantifiedChunk(ch, PermMinus(ch.perm, perms), newPermExp, analysisInfos.forChunk)
             val takenChunk = v.chunkFactory.withPermNonQuantifiedChunk(ch, perms, permsExp, analysisInfos.forExhaledChunk)

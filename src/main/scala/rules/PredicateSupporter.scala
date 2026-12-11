@@ -2,13 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// Copyright (c) 2011-2019 ETH Zurich.
+// Copyright (c) 2011-2026 ETH Zurich.
 
 package viper.silicon.rules
 
 import viper.silicon
 import viper.silicon.Config.JoinMode
-import viper.silicon.debugger.DebugExp
+import viper.silicon.debugger.{DebugExp, DebugGroup}
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
 import viper.silicon.dependencyAnalysis.AnalysisInfos
 import viper.silicon.interfaces.VerificationResult
@@ -94,7 +94,7 @@ object predicateSupporter extends PredicateSupportRules {
           val predTrigger = App(s2.predicateData(predicate.name).triggerFunction,
             v2.heapSupporter.predicateTriggerSnapArg(s2, predicate, snap.get, s2.h) +: tArgs)
           val eArgsString = eArgs.mkString(", ")
-          v2.decider.assume(predTrigger, Option.when(debugOn)(DebugExp.createInstance(s"PredicateTrigger(${predicate.name}($eArgsString))")), analysisInfos)
+          v2.decider.assume(predTrigger, Option.when(debugOn)(DebugExp.awaitTerm(s"PredicateTrigger(${predicate.name}($eArgsString))", isInternal = true)), analysisInfos)
         }
         val s2a = v2.heapSupporter.triggerResourceIfNeeded(s2, pa, tArgs, eArgs, v2, analysisInfos)
         Q(s2a, v2)
@@ -108,8 +108,9 @@ object predicateSupporter extends PredicateSupportRules {
             : VerificationResult = {
     tree match {
       case PredicateLeafNode(h, assumptions) =>
-        val debugExp = Option.when(debugOn)(DebugExp.createInstance("Assumption from unfolded predicate body"))
-        assumptions.foreach(a => v.decider.assume(a.replace(toReplace), debugExp, analysisInfos))
+        val debugGroup = Option.when(debugOn)(DebugGroup.awaitChildren("Assumptions from unfolded predicate body"))
+        v.decider.assume(assumptions.map(_.replace(toReplace)), debugGroup, isInternal = false,
+          enforceAssumption = false, analysisInfos)
         val substChunks = h.values.map(chunk => v.chunkFactory.permScale(v.chunkFactory.substitute(chunk.asInstanceOf[GeneralChunk], toReplace,
           analysisInfos.forChunk), s.permissionScalingFactor, s.permissionScalingFactorExp, analysisInfos.forChunk))
 
@@ -125,7 +126,8 @@ object predicateSupporter extends PredicateSupportRules {
                   case _ => s.program.findPredicate(bc.id.name)
                 }
                 val (sm, smValueDef) = quantifiedChunkSupporter.singletonSnapshotMap(s, resource, bc.args, bc.snap, v)
-                v.decider.assumeDefinition(smValueDef, None, analysisInfos)
+                v.decider.assumeDefinition(smValueDef,
+                  Option.when(debugOn)(DebugExp.awaitTerm("Snapshot map definition", isInternal = true)), analysisInfos)
                 val codQvars = bc.resourceID match {
                   case FieldID => Seq(`?r`)
                   case _ => s.predicateFormalVarMap(resource.asInstanceOf[ast.Predicate].name)
@@ -138,7 +140,8 @@ object predicateSupporter extends PredicateSupportRules {
                 val bodyVars = wand.subexpressionsToEvaluate(s.program)
                 val codQvars = bodyVars.indices.toList.map(i => Var(Identifier(s"x$i"), v.symbolConverter.toSort(bodyVars(i).typ), false))
                 val (sm, smValueDef) = quantifiedChunkSupporter.singletonSnapshotMap(s, wand, mwc.args, mwc.snap, v)
-                v.decider.assumeDefinition(smValueDef, None, analysisInfos)
+                v.decider.assumeDefinition(smValueDef,
+                  Option.when(debugOn)(DebugExp.awaitTerm("Snapshot map definition", isInternal = true)), analysisInfos)
                 newFr = newFr.recordFvfAndDomain(SnapshotMapDefinition(wand, sm, Seq(smValueDef), Seq()))
                 quantifiedChunkSupporter.createSingletonQuantifiedChunk(codQvars, None, wand, mwc.args, None, mwc.perm, None, sm, mwc.tag, s.program,
                   v, analysisInfos.forChunk)
@@ -224,7 +227,7 @@ object predicateSupporter extends PredicateSupportRules {
               App(s2.predicateData(predicate.name).triggerFunction,
                 v2.heapSupporter.predicateTriggerSnapArg(s2, predicate, snap.get, hPreUnfold) +: tArgs)
             val eargs = eArgs.mkString(", ")
-            v2.decider.assume(predicateTrigger, Option.when(debugOn)(DebugExp.createInstance(s"PredicateTrigger(${predicate.name}($eargs))")),
+            v2.decider.assume(predicateTrigger, Option.when(debugOn)(DebugExp.awaitTerm(s"PredicateTrigger(${predicate.name}($eargs))", isInternal = true)),
               analysisInfos.overrideDependencyType(OriginType.Trigger))
           }
           Q(s2.copy(g = s.g,
@@ -240,7 +243,7 @@ object predicateSupporter extends PredicateSupportRules {
               App(s2.predicateData(predicate.name).triggerFunction,
                 v2.heapSupporter.predicateTriggerSnapArg(s2, predicate, snap.get, hPreUnfold) +: tArgs)
             val eargs = eArgs.mkString(", ")
-            v2.decider.assume(predicateTrigger, Option.when(debugOn)(DebugExp.createInstance(s"PredicateTrigger(${predicate.name}($eargs))")),
+            v2.decider.assume(predicateTrigger, Option.when(debugOn)(DebugExp.awaitTerm(s"PredicateTrigger(${predicate.name}($eargs))", isInternal = true)),
               analysisInfos.overrideDependencyType(OriginType.Trigger))
           }
           Q(s2.copy(g = s.g,
