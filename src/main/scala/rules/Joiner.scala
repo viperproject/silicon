@@ -2,18 +2,17 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// Copyright (c) 2011-2019 ETH Zurich.
+// Copyright (c) 2011-2026 ETH Zurich.
 
 package viper.silicon.rules
 
-import viper.silicon.debugger.DebugExp
-import viper.silicon.common.collections.immutable.InsertionOrderedSet
+import viper.silicon.debugger.{DebugExp, DebugGroup, DebugGroupNode}
 import viper.silicon.decider.RecordedPathConditions
 import viper.silicon.dependencyAnalysis.AnalysisInfos
 import viper.silicon.interfaces.{Success, VerificationResult}
 import viper.silicon.logger.records.structural.JoiningRecord
-import viper.silicon.state.{StateMerge, State}
 import viper.silicon.state.terms.{And, Or, Term}
+import viper.silicon.state.{DummyLabel, State, StateMerge}
 import viper.silicon.utils.ast.{BigAnd, BigOr}
 import viper.silicon.verifier.Verifier
 import viper.silver.ast
@@ -97,7 +96,7 @@ object joiner extends JoiningRules {
         Success()
       } else {
         val (sJoined, dataJoined) = merge(entries)
-        val sJoined2 = if (debugOn) v.recordHeap(sJoined, "nil", StateMerge, v.decider.pcs.duplicate()) else sJoined
+        val sJoined2 = if (debugOn) v.recordHeap(sJoined, DummyLabel, StateMerge, v.decider.pcs.duplicate()) else sJoined
 
         var feasibleBranches: List[Term] = Nil
         var feasibleBranchesExp: Option[List[ast.Exp]] = Option.when(debugOn)(Nil)
@@ -105,19 +104,18 @@ object joiner extends JoiningRules {
 
         entries foreach (entry => {
           val pcs = entry.pathConditions.conditionalized
-          val pcsExp = Option.when(debugOn)(entry.pathConditions.conditionalizedExp)
           val comment = "Joined path conditions"
+          val debugPcs = Option.when[DebugGroupNode[_]](debugOn)(DebugGroup(comment, entry.pathConditions.conditionalizedExp))
           v.decider.prover.comment(comment)
-          v.decider.assume(pcs, Option.when(debugOn)(DebugExp.createInstance(comment, InsertionOrderedSet(pcsExp.get))),
-            enforceAssumption = false, analysisInfos)
+          v.decider.assume(pcs, debugPcs, enforceAssumption = false, analysisInfos)
           feasibleBranches = And(entry.pathConditions.branchConditions) :: feasibleBranches
           feasibleBranchesExp = feasibleBranchesExp.map(fbe => BigAnd(entry.pathConditions.branchConditionExps.map(_._1)) :: fbe)
           feasibleBranchesExpNew = feasibleBranchesExpNew.map(fbe => BigAnd(entry.pathConditions.branchConditionExps.map(_._2.get)) :: fbe)
         })
         // Assume we are in a feasible branch
-        v.decider.assume(Or(feasibleBranches),
-          Option.when(debugOn)(DebugExp.createInstance(Some("Feasible Branches"), feasibleBranchesExp.map(BigOr(_)),
-          feasibleBranchesExpNew.map(BigOr(_)), InsertionOrderedSet.empty)), analysisInfos)
+        val debugBCs = Option.when(debugOn)(DebugExp.awaitTerm("Feasible Branches", BigOr(feasibleBranchesExp.get),
+          BigOr(feasibleBranchesExpNew.get), isInternal = false))
+        v.decider.assume(Or(feasibleBranches), debugBCs, analysisInfos)
         Q(sJoined2, dataJoined, v)
       }
     }

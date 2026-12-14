@@ -2,11 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// Copyright (c) 2011-2019 ETH Zurich.
+// Copyright (c) 2011-2026 ETH Zurich.
 
 package viper.silicon.rules
 
-import viper.silicon.debugger.DebugExp
+import viper.silicon.debugger.{DebugExp, PreDebugAssumption}
 import viper.silicon.dependencyAnalysis.AnalysisInfos
 import viper.silicon.interfaces.{Failure, SiliconDebuggingFailureContext, SiliconFailureContext, SiliconMappedCounterexample, SiliconNativeCounterexample, SiliconVariableCounterexample}
 import viper.silicon.reporting.{SiliconRawCounterexample, SiliconResolvedCounterexample}
@@ -26,8 +26,17 @@ trait SymbolicExecutionRules {
    * Records that `failedAssert` could not be proven. Only the final attempt (see [[State.isLastRetry]]) records the
    * failure: a failure in an earlier attempt may still be resolved by a subsequent retry and is thus not final.
    */
-  protected def recordFailedAssertion(s: State, v: Verifier, failedAssert: Term, e: Option[ast.Exp], finalExp: Option[ast.Exp], analysisInfos: AnalysisInfos): Unit = {
-    if (s.retryLevel == 0) v.decider.handleFailedAssertion(failedAssert, e, finalExp, analysisInfos, v.reportFurtherErrors())
+  protected def recordFailedAssertion(s: State, v: Verifier, failedAssert: Term,
+                                      e: Option[ast.Exp], finalExp: Option[ast.Exp],
+                                      analysisInfos: AnalysisInfos): Unit = {
+    recordFailedAssertion(s, v, failedAssert, Option.when(debugOn)(DebugExp.awaitTerm(e, finalExp)), analysisInfos)
+  }
+
+  /** Like the above, for failed assertions that have no corresponding expressions, such as injectivity checks. */
+  protected def recordFailedAssertion(s: State, v: Verifier, failedAssert: Term,
+                                      debugAssumption: Option[PreDebugAssumption],
+                                      analysisInfos: AnalysisInfos): Unit = {
+    if (s.retryLevel == 0) v.decider.handleFailedAssertion(failedAssert, debugAssumption, analysisInfos, v.reportFurtherErrors())
   }
 
   /** Records a failure for which no specific assertion is available, such as missing permissions, by using `false`. */
@@ -36,36 +45,49 @@ trait SymbolicExecutionRules {
     recordFailedAssertion(s, v, False, falseExp, falseExp, analysisInfos)
   }
 
-  protected def createFailure(ve: VerificationError, v: Verifier, s: State, failedAssert: Term, failedAssertDescription: String, generateNewModel: Boolean): Failure = {
-    createFailure(ve, v, s, failedAssert, Option.when(debugOn)(DebugExp.createInstance(failedAssertDescription)), generateNewModel)
+  protected def createFailure(ve: VerificationError, v: Verifier, s: State,
+                              failedAssert: Term, failedAssertDescription: String): Failure = {
+    createFailure(ve, v, s, failedAssert, failedAssertDescription, generateNewModel = false)
   }
 
-  protected def createFailure(ve: VerificationError, v: Verifier, s: State, failedAssert: Term, failedAssertDescription: String): Failure = {
-    createFailure(ve, v, s, failedAssert, Option.when(debugOn)(DebugExp.createInstance(failedAssertDescription)), false)
+  protected def createFailure(ve: VerificationError, v: Verifier, s: State,
+                              failedAssert: Term, failedAssertDescription: String, generateNewModel: Boolean): Failure = {
+    val debugFail = Option.when(debugOn)(DebugExp(Some(failedAssertDescription), isInternal = false, failedAssert, None, None))
+    createFailure(ve, v, s, failedAssert, debugFail, generateNewModel)
   }
 
-  protected def createFailure(ve: VerificationError, v: Verifier, s: State, missingTermDescription: String): Failure = {
-    createFailure(ve, v, s, False, Option.when(debugOn)(DebugExp.createInstance(s"Asserted term for '$missingTermDescription' not available, substituting false.")), false)
+  protected def createFailure(ve: VerificationError, v: Verifier, s: State,
+                              missingTermDescription: String): Failure = {
+    createFailure(ve, v, s, missingTermDescription, generateNewModel = false)
   }
 
-  protected def createFailure(ve: VerificationError, v: Verifier, s: State, missingTermDescription: String, generateNewModel: Boolean): Failure = {
-    createFailure(ve, v, s, False, Option.when(debugOn)(DebugExp.createInstance(s"Asserted term for '$missingTermDescription' not available, substituting false.")), generateNewModel)
+  protected def createFailure(ve: VerificationError, v: Verifier, s: State,
+                              missingTermDescription: String, generateNewModel: Boolean): Failure = {
+    val debugFail = Option.when(debugOn)(DebugExp(
+      Some(s"Asserted term for '$missingTermDescription' not available, substituting false."),
+      isInternal = false, False, None, None))
+    createFailure(ve, v, s, False, debugFail, generateNewModel)
   }
 
-  protected def createFailure(ve: VerificationError, v: Verifier, s: State, failedAssert: Term, failedAssertExp: Option[ast.Exp]): Failure = {
-    createFailure(ve, v, s, failedAssert, Option.when(debugOn)(DebugExp.createInstance(failedAssertExp, failedAssertExp)), false)
+  protected def createFailure(ve: VerificationError, v: Verifier, s: State,
+                              failedAssert: Term, failedAssertExp: Option[ast.Exp]): Failure = {
+    createFailure(ve, v, s, failedAssert, generateNewModel = false, failedAssertExp)
   }
 
-  protected def createFailure(ve: VerificationError, v: Verifier, s: State, failedAssert: Term, generateNewModel: Boolean, failedAssertExp: Option[ast.Exp]): Failure = {
-    createFailure(ve, v, s, failedAssert, Option.when(debugOn)(DebugExp.createInstance(failedAssertExp, failedAssertExp)), generateNewModel)
+  protected def createFailure(ve: VerificationError, v: Verifier, s: State,
+                              failedAssert: Term, generateNewModel: Boolean, failedAssertExp: Option[ast.Exp]): Failure = {
+    val debugFail = Option.when(debugOn)(DebugExp(Some("Failed assertion"),
+      isInternal = false, failedAssert, failedAssertExp, failedAssertExp))
+    createFailure(ve, v, s, failedAssert, debugFail, generateNewModel)
   }
 
-  protected def createFailure(ve: VerificationError, v: Verifier, s: State, failedAssert: Term, failedAssertExp: Option[DebugExp], generateNewModel: Boolean): Failure = {
+  protected def createFailure(ve: VerificationError, v: Verifier, s: State,
+                              failedAssert: Term, failedAssertDebug: Option[DebugExp], generateNewModel: Boolean): Failure = {
     if (s.retryLevel == 0 && !ve.isExpected) {
       if (Verifier.config.generateBlockMessages()) {
         s.currentMember.foreach((member) => {
           val memberName = member.name
-          s.currentBlock.foreach((block) => 
+          s.currentBlock.foreach((block) =>
             v.reporter.report(BlockFailureMessage(memberName, block._1, block._2))
           )
         })
@@ -122,9 +144,10 @@ trait SymbolicExecutionRules {
 
     if (Verifier.config.enableDebugging()){
       val assumptions = v.decider.pcs.assumptionExps
-      res.failureContexts = Seq(SiliconDebuggingFailureContext(v.decider.pcs.branchConditions, v.decider.pcs.branchConditionExps.map(bce => bce._1 -> bce._2.get),
+      res.failureContexts = Seq(SiliconDebuggingFailureContext(v.decider.pcs.branchConditions,
+        v.decider.pcs.branchConditionExps.map(bce => bce._1 -> bce._2.get),
         counterexample, reasonUnknown, Some(s), Some(v), v.decider.prover.getAllEmits(), v.decider.prover.preambleAssumptions,
-        v.decider.macroDecls, v.decider.functionDecls, assumptions, failedAssert, failedAssertExp.get))
+        v.decider.macroDecls, v.decider.functionDecls, assumptions, failedAssert, failedAssertDebug.get))
     } else {
       res.failureContexts = Seq(SiliconFailureContext(branchconditions, counterexample, reasonUnknown))
     }

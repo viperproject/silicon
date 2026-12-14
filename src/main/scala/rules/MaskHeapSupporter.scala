@@ -2,12 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// Copyright (c) 2011-2025 ETH Zurich.
+// Copyright (c) 2011-2026 ETH Zurich.
 
 package viper.silicon.rules
 
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
-import viper.silicon.debugger.DebugExp
+import viper.silicon.debugger.{AnyDebugNode, DebugExp, DebugGroup}
 import viper.silicon.decider.Decider
 import viper.silicon.dependencyAnalysis.AnalysisInfos
 import viper.silicon.interfaces.VerificationResult
@@ -122,7 +122,7 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
           if (r.isInstanceOf[ast.Field] && s.isDefined && s.get.mayAssumeUpperBounds) {
             if (newMask != c1.mask && newMask != c2.mask)
               v.decider.assume(upperBoundAssertion(newMask, v),
-                Option.when(debugOn)(DebugExp.createInstance("Upper bound assertion for merged field mask")), analysisInfos)
+                Option.when(debugOn)(DebugExp.awaitTerm("Upper bound assertion for merged field mask", isInternal = false)), analysisInfos)
           }
           c1.copy(newMask = newMask, newHeap = newHeap)
         case (Some(c1), None) => c1
@@ -383,8 +383,7 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
           case false =>
             if (!consumeExact) {
               // constrain wildcard
-              v.decider.assume(PermLess(rPerm, maskValue),
-                Option.when(debugOn)(DebugExp.createInstance("Constrain wildcard permission")), analysisInfos)
+              v.decider.assume(PermLess(rPerm, maskValue), Option.when(debugOn)(DebugExp.awaitTerm("Constrain wildcard permission", isInternal = false)), analysisInfos)
             }
             val taken = PermMin(maskValue, rPerm)
             val newMask = if (s.assertReadAccessOnly) {
@@ -444,7 +443,7 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
         case true =>
           if (!consumeExact) {
             // constrain wildcard
-            v.decider.assume(PermLess(permissions, maskValue), Option.when(debugOn)(DebugExp.createInstance("Wildcard constraint")), analysisInfos)
+            v.decider.assume(PermLess(permissions, maskValue), Option.when(debugOn)(DebugExp.awaitTerm("Wildcard constraint", isInternal = false)), analysisInfos)
           }
           val newMask = if (s.assertReadAccessOnly) {
             resChunk.mask
@@ -459,7 +458,7 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
 
           if (assumeGoodMask)
             v.decider.assume(if (resource.isInstanceOf[ast.Field]) GoodFieldMask(newMask, s.mayAssumeUpperBounds) else GoodMask(newMask),
-              Option.when(debugOn)(DebugExp.createInstance("Valid mask")), analysisInfos)
+              Option.when(debugOn)(DebugExp.awaitTerm("Valid mask", isInternal = true)), analysisInfos)
 
           val newChunk = if (s.functionRecorder != NoopFunctionRecorder || s.assertReadAccessOnly) {
             // no need to havoc
@@ -467,7 +466,7 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
           } else {
             val freshHeap = v.decider.fresh("heap", resChunk.heap.sort, Option.when(debugOn)(PUnknown()))
             v.decider.assumeDefinition(IdenticalOnKnownLocations(resChunk.heap, freshHeap, newMask),
-              Option.when(debugOn)(DebugExp.createInstance("Framing heap", true)), analysisInfos)
+              Option.when(debugOn)(DebugExp.awaitTerm("Framing heap", isInternal = true)), analysisInfos)
             resChunk.copy(newMask = newMask, newHeap = freshHeap)
           }
 
@@ -500,8 +499,8 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
               tTriggers: Seq[Trigger],
               auxGlobals: Seq[Term],
               auxNonGlobals: Seq[Quantification],
-              auxGlobalsExp: Option[InsertionOrderedSet[DebugExp]],
-              auxNonGlobalsExp: Option[InsertionOrderedSet[DebugExp]],
+              auxGlobalsExp: Option[InsertionOrderedSet[AnyDebugNode]],
+              auxNonGlobalsExp: Option[InsertionOrderedSet[AnyDebugNode]],
               tCond: Term,
               eCond: Option[ast.Exp],
               tArgs: Seq[Term],
@@ -550,10 +549,11 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
 
     val comment = "Nested auxiliary terms: globals"
     v.decider.prover.comment(comment)
-    v.decider.assume(auxGlobals, Option.when(debugOn)(DebugExp.createInstance(description = comment, children = auxGlobalsExp.get)),
+    v.decider.assume(auxGlobals, Option.when(debugOn)(DebugGroup(comment, auxGlobalsExp.get)),
       enforceAssumption = false, analysisInfos)
 
     val comment2 = "Nested auxiliary terms: non-globals"
+    val debugNonGlobals = Option.when(debugOn)(DebugGroup(comment2, auxNonGlobalsExp.get))
     v.decider.prover.comment(comment2)
     optTrigger match {
       case None =>
@@ -561,12 +561,10 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
         v.decider.assume(
           auxNonGlobals.map(_.copy(
             vars = effectiveTriggersQVars,
-            triggers = effectiveTriggers)), Option.when(debugOn)(DebugExp.createInstance(description = comment2,
-              children = auxNonGlobalsExp.get)), enforceAssumption = false, analysisInfos)
+            triggers = effectiveTriggers)), debugNonGlobals, enforceAssumption = false, analysisInfos)
       case Some(_) =>
         /* Explicit triggers were provided. */
-        v.decider.assume(auxNonGlobals, Option.when(debugOn)(DebugExp.createInstance(description = comment2, children = auxNonGlobalsExp.get)),
-          enforceAssumption = false, analysisInfos)
+        v.decider.assume(auxNonGlobals, debugNonGlobals, enforceAssumption = false, analysisInfos)
     }
 
     val nonNegImplication = Implies(tCond, perms.IsNonNegative(tPerm))
@@ -601,9 +599,9 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
 
             v.decider.prover.comment("Definitional axioms for inverse functions")
             v.decider.assumeDefinition(inverseFunctions.definitionalAxioms.map(a => FunctionPreconditionTransformer.transform(a, s.program)),
-              Option.when(debugOn)(DebugExp.createInstance("Inverse Function Axioms", isInternal_ = true)), analysisInfos)
+              Option.when(debugOn)(DebugGroup.awaitChildren("Inverse Function Axioms")), analysisInfos)
             v.decider.assumeDefinition(inverseFunctions.definitionalAxioms,
-              Option.when(debugOn)(DebugExp.createInstance("Inverse Function Axioms", isInternal_ = true)), analysisInfos)
+              Option.when(debugOn)(DebugGroup.awaitChildren("Inverse Function Axioms")), analysisInfos)
 
             val resourceToFind = resource match {
               case mw: ast.MagicWand => MagicWandIdentifier(mw, s.program)
@@ -643,7 +641,7 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
                     val qpMaskGet = HeapLookup(qpMask, argTerm)
                     val conditionalizedPermissions = Ite(condOfInvOfLoc, PermMin(rPerm, currentPerm), NoPerm)
                     val qpMaskConstraint = Forall(formalQVars, qpMaskGet === conditionalizedPermissions, Seq(Trigger(qpMaskGet)), "qpMaskdef")
-                    v.decider.assumeDefinition(qpMaskConstraint, Option.when(debugOn)(DebugExp.createInstance("QP mask definition")), analysisInfos)
+                    v.decider.assumeDefinition(qpMaskConstraint, Option.when(debugOn)(DebugExp.awaitTerm("QP mask definition", isInternal = true)), analysisInfos)
                     (qpMask, s.functionRecorder.recordFieldInv(inverseFunctions).recordConstrainedVar(qpMask, qpMaskConstraint))
                   }
 
@@ -711,7 +709,7 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
                   if (constrainPermissions) {
                     // constrain wildcards
                     val permissionConstraint = Forall(formalQVars, Implies(condOfInvOfLoc, PermLess(lossOfInvOfLoc, currentPerm)), Seq(), "qpConstrainWildcard")
-                    v.decider.assume(permissionConstraint, Option.when(debugOn)(DebugExp.createInstance("Constrain wildcard")), analysisInfos)
+                    v.decider.assume(permissionConstraint, Option.when(debugOn)(DebugExp.awaitTerm("Constrain wildcard", isInternal = false)), analysisInfos)
                   }
 
                   // remove permissions
@@ -719,14 +717,14 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
                   val qpMaskGet = HeapLookup(qpMask, argTerm)
                   val conditionalizedPermissions = Ite(condOfInvOfLoc, lossOfInvOfLoc, NoPerm)
                   val qpMaskConstraint = Forall(formalQVars, qpMaskGet === conditionalizedPermissions, Seq(Trigger(qpMaskGet)), "qpMaskdef")
-                  v.decider.assumeDefinition(qpMaskConstraint, Option.when(debugOn)(DebugExp.createInstance("QP mask definition")), analysisInfos)
+                  v.decider.assumeDefinition(qpMaskConstraint, Option.when(debugOn)(DebugExp.awaitTerm("QP mask definition", isInternal = true)), analysisInfos)
                   val newFr = s.functionRecorder.recordFieldInv(inverseFunctions).recordConstrainedVar(qpMask, qpMaskConstraint)
 
                   // simplify only if this mask will be used later
                   val newMask = if (s.assertReadAccessOnly) currentChunk.mask else subtractMask(currentChunk.mask, qpMask, resource, s.program, v, analysisInfos)
                   if (assumeGoodMask)
                     v.decider.assume(if (resource.isInstanceOf[ast.Field]) GoodFieldMask(newMask, s.mayAssumeUpperBounds) else GoodMask(newMask),
-                      Option.when(debugOn)(DebugExp.createInstance("Valid mask")), analysisInfos)
+                      Option.when(debugOn)(DebugExp.awaitTerm("Valid mask", isInternal = true)), analysisInfos)
 
                   val newChunk = if (s.functionRecorder != NoopFunctionRecorder || s.assertReadAccessOnly) {
                     // no need to havoc
@@ -734,7 +732,7 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
                   } else {
                     val freshHeap = v.decider.fresh("heap", currentChunk.heap.sort, Option.when(debugOn)(PUnknown()))
                     v.decider.assumeDefinition(IdenticalOnKnownLocations(currentChunk.heap, freshHeap, newMask),
-                      Option.when(debugOn)(DebugExp.createInstance("Framing heap", true)), analysisInfos)
+                      Option.when(debugOn)(DebugExp.awaitTerm("Framing heap", true)), analysisInfos)
                     currentChunk.copy(newMask = newMask, newHeap = freshHeap)
                   }
 
@@ -776,7 +774,7 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
     val newMask = v.decider.createAlias(MaskAdd(resChunk.mask, argTerm, tPerm), s)
     if (assumeGoodMask)
       v.decider.assume(if (resource.isInstanceOf[ast.Field]) GoodFieldMask(newMask, s.mayAssumeUpperBounds) else GoodMask(newMask),
-        Option.when(debugOn)(DebugExp.createInstance("Valid mask")), analysisInfos)
+        Option.when(debugOn)(DebugExp.awaitTerm("Valid mask", isInternal = true)), analysisInfos)
 
     val snapVal = snap match {
       case hmt: HeapMapTerm => HeapLookup(hmt.heaps(resId), argTerm)
@@ -790,7 +788,7 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
     val permConstraint = if (resource.isInstanceOf[ast.Field] && s.mayAssumeUpperBounds)
       And(Implies(perms.IsPositive(tPerm), argTerm !== Null), PermAtMost(HeapLookup(ch.mask, argTerm), FullPerm))
     else True
-    v.decider.assume(permConstraint, Option.when(debugOn)(DebugExp.createInstance("Permission upper bound")), analysisInfos)
+    v.decider.assume(permConstraint, Option.when(debugOn)(DebugExp.awaitTerm("Permission upper bound", isInternal = false)), analysisInfos)
 
     val s1 = s.copy(h = h1)
     Q(s1, v)
@@ -808,8 +806,8 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
               tTriggers: Seq[Trigger],
               auxGlobals: Seq[Term],
               auxNonGlobals: Seq[Quantification],
-              auxGlobalsExp: Option[InsertionOrderedSet[DebugExp]],
-              auxNonGlobalsExp: Option[InsertionOrderedSet[DebugExp]],
+              auxGlobalsExp: Option[InsertionOrderedSet[AnyDebugNode]],
+              auxNonGlobalsExp: Option[InsertionOrderedSet[AnyDebugNode]],
               tCond: Term,
               eCond: Option[ast.Exp],
               tArgs: Seq[Term],
@@ -918,7 +916,7 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
 
     val commentGlobals = "Nested auxiliary terms: globals"
     v.decider.prover.comment(commentGlobals)
-    v.decider.assume(auxGlobals, Option.when(debugOn)(DebugExp.createInstance(description = commentGlobals, children = auxGlobalsExp.get)),
+    v.decider.assume(auxGlobals, Option.when(debugOn)(DebugGroup(commentGlobals, auxGlobalsExp.get)),
       enforceAssumption = false, analysisInfos)
 
     val commentNonGlobals = "Nested auxiliary terms: non-globals"
@@ -926,10 +924,9 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
     val auxNonGlobalsWithEffectiveTriggers = auxNonGlobals.map(_.copy(
       vars = effectiveTriggersQVars,
       triggers = effectiveTriggers))
-    v.decider.assume(
-      auxNonGlobalsWithEffectiveTriggers,
-      Option.when(debugOn)(DebugExp.createInstance(description = commentNonGlobals,
-        children = auxNonGlobalsExp.get)), enforceAssumption = false, analysisInfos)
+    v.decider.assume(auxNonGlobalsWithEffectiveTriggers,
+      Option.when(debugOn)(DebugGroup(commentNonGlobals, auxNonGlobalsExp.get)),
+      enforceAssumption = false, analysisInfos)
 
     val nonNegImplication = Implies(tCond, perms.IsNonNegative(tPerm))
     val nonNegImplicationExp = eCond.map(c => ast.Implies(c, ast.PermGeCmp(ePerm.get, ast.NoPerm()())())(c.pos, c.info, c.errT))
@@ -958,11 +955,11 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
           receiverInjectivityCheck)
         v.decider.assert(completeReceiverInjectivityCheck, analysisInfos) {
           case true =>
-            v.decider.assumeDefinition(qpMaskConstraint, Option.when(debugOn)(DebugExp.createInstance("QP mask definition")), analysisInfos)
+            v.decider.assumeDefinition(qpMaskConstraint, Option.when(debugOn)(DebugExp.awaitTerm("QP mask definition", isInternal = true)), analysisInfos)
 
             if (assumeGoodMask)
               v.decider.assume(if (resource.isInstanceOf[ast.Field]) GoodFieldMask(newMask, s.mayAssumeUpperBounds) else GoodMask(newMask),
-                Option.when(debugOn)(DebugExp.createInstance("Valid mask")), analysisInfos)
+                Option.when(debugOn)(DebugExp.awaitTerm("Valid mask", isInternal = true)), analysisInfos)
 
             val ax = inverseFunctions.axiomInversesOfInvertibles
             val inv = inverseFunctions.copy(axiomInversesOfInvertibles = Forall(ax.vars, ax.body, effectiveTriggers))
@@ -970,17 +967,14 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
             val comment = "Definitional axioms for inverse functions"
             v.decider.prover.comment(comment)
             v.decider.assumeDefinition(inv.definitionalAxioms.map(a => FunctionPreconditionTransformer.transform(a, s.program)),
-              Option.when(debugOn)(DebugExp.createInstance(comment, isInternal_ = true)), analysisInfos)
-            v.decider.assumeDefinition(inv.definitionalAxioms,
-              Option.when(debugOn)(DebugExp.createInstance(comment, isInternal_ = true)), analysisInfos)
+              Option.when(debugOn)(DebugGroup.awaitChildren(comment)), analysisInfos)
+            v.decider.assumeDefinition(inv.definitionalAxioms, Option.when(debugOn)(DebugGroup.awaitChildren(comment)), analysisInfos)
 
             val h1 = hp - currentChunk + newChunk
-            v.decider.assume(permBoundConstraint, Option.when(debugOn)(DebugExp.createInstance("Permission upper bound")), analysisInfos)
+            v.decider.assume(permBoundConstraint, Option.when(debugOn)(DebugExp.awaitTerm("Permission upper bound", isInternal = false)), analysisInfos)
             val newFr = s.functionRecorder.recordFieldInv(inv).recordConstrainedVar(qpMask, qpMaskConstraint)
 
-            val s1 =
-              s.copy(h = h1,
-                functionRecorder = newFr)
+            val s1 = s.copy(h = h1, functionRecorder = newFr)
             Q(s1, v)
           case false =>
             createFailure(pve dueTo notInjectiveReason, v, s, completeReceiverInjectivityCheck, "QP receiver is injective")}
@@ -1072,7 +1066,7 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
         val lookupNew = HeapLookup(newHeapVar, at_formal)
         val lookupOld = HeapLookup(chunk.heap, at_formal)
         val framingAxiom = Forall(formalQVars, Implies(Not(cond), lookupNew === lookupOld), Seq(Trigger(lookupNew)), "havocall.framing")
-        v.decider.assume(framingAxiom, None, analysisInfos)
+        v.decider.assume(framingAxiom, Option.when(debugOn)(DebugExp.awaitTerm("havocall framing", isInternal = true)), analysisInfos)
         s.h - chunk + chunk.copy(chunk.mask, newHeapVar)
     }
   }
@@ -1122,8 +1116,8 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
                                  tTriggers: Seq[Trigger],
                                  auxGlobals: Seq[Term],
                                  auxNonGlobals: Seq[Quantification],
-                                 auxGlobalsExp: Option[InsertionOrderedSet[DebugExp]],
-                                 auxNonGlobalsExp: Option[InsertionOrderedSet[DebugExp]],
+                                 auxGlobalsExp: Option[InsertionOrderedSet[AnyDebugNode]],
+                                 auxNonGlobalsExp: Option[InsertionOrderedSet[AnyDebugNode]],
                                  tCond: Term,
                                  eCond: Option[ast.Exp],
                                  tArgs: Seq[Term],
@@ -1158,8 +1152,8 @@ object maskHeapSupporter extends SymbolicExecutionRules with StatefulComponent w
                                  tTriggers: Seq[Trigger],
                                  auxGlobals: Seq[Term],
                                  auxNonGlobals: Seq[Quantification],
-                                 auxGlobalsExp: Option[InsertionOrderedSet[DebugExp]],
-                                 auxNonGlobalsExp: Option[InsertionOrderedSet[DebugExp]],
+                                 auxGlobalsExp: Option[InsertionOrderedSet[AnyDebugNode]],
+                                 auxNonGlobalsExp: Option[InsertionOrderedSet[AnyDebugNode]],
                                  tCond: Term,
                                  eCond: Option[ast.Exp],
                                  tArgs: Seq[Term],

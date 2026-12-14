@@ -2,20 +2,23 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// Copyright (c) 2011-2019 ETH Zurich.
+// Copyright (c) 2011-2026 ETH Zurich.
 
 package viper.silicon.rules
 
-import viper.silicon.debugger.DebugExp
-import viper.silicon.common.collections.immutable.InsertionOrderedSet
-import viper.silicon.Config.JoinMode
+import viper.silver.ast.NoPosition
 import viper.silver.cfg.silver.SilverCfg
 import viper.silver.cfg.silver.SilverCfg.{SilverBlock, SilverEdge}
-import viper.silver.verifier.{CounterexampleTransformer, NullPartialVerificationError, PartialVerificationError}
-import viper.silver.verifier.errors._
+import viper.silver.cfg.{ConditionalEdge, StatementBlock}
+import viper.silver.dependencyAnalysis._
 import viper.silver.reporter.{BlockReachedMessage, PathProcessedMessage}
+import viper.silver.verifier.errors._
 import viper.silver.verifier.reasons._
+import viper.silver.verifier.{CounterexampleTransformer, NullPartialVerificationError, PartialVerificationError}
 import viper.silver.{ast, cfg}
+
+import viper.silicon.Config.JoinMode
+import viper.silicon.debugger.{DebugExp, DebugGroup, DebugInvariant, FreshVarDefinition}
 import viper.silicon.decider.RecordedPathConditions
 import viper.silicon.dependencyAnalysis.AnalysisInfos
 import viper.silicon.interfaces._
@@ -23,14 +26,12 @@ import viper.silicon.logger.records.data.{CommentRecord, ConditionalEdgeRecord, 
 import viper.silicon.state._
 import viper.silicon.state.chunks._
 import viper.silicon.state.terms._
-import viper.silicon.utils.ast.{BigAnd, extractPTypeFromExp, simplifyVariableName}
+import viper.silicon.utils.ast.{extractPTypeFromExp, simplifyVariableName}
 import viper.silicon.utils.{freshSnap, toSf}
 import viper.silicon.verifier.Verifier
-import viper.silver.cfg.{ConditionalEdge, StatementBlock}
-import viper.silver.ast.{FalseLit, NoPosition}
-import viper.silver.dependencyAnalysis._
-import scala.annotation.unused
+
 import java.util.concurrent.atomic.AtomicInteger
+import scala.annotation.unused
 
 trait ExecutionRules extends SymbolicExecutionRules {
   def exec(s: State,
@@ -102,7 +103,7 @@ object executor extends ExecutionRules {
     edge.kind match {
       case cfg.Kind.Out if !v.decider.isPathMarkedInfeasible =>
         val analysisInfos = v.decider.defaultAnalysisInfos
-        val s1 = if (debugOn) v.startKeyHeap(s, "nil", StateMerge) else s
+        val s1 = if (debugOn) v.startKeyHeap(s, DummyLabel, StateMerge) else s
         val (fr1, h1) = v.stateConsolidator(s1).merge(s1.functionRecorder, s1, s1.h, s1.invariantContexts.head, v, analysisInfos)
         val s2 = s1.copy(functionRecorder = fr1, h = h1, invariantContexts = s1.invariantContexts.tail)
         if (debugOn) v.finishKeyHeap(s2) else s2
@@ -297,6 +298,8 @@ object executor extends ExecutionRules {
             val sortedEdges = otherEdges ++ outEdges
             val edgeConditions = sortedEdges.collect{case ce: cfg.ConditionalEdge[ast.Stmt, ast.Exp] => ce.condition}
                                             .distinct
+            val loopPos: ast.Position = edgeConditions.map(_.pos).collectFirst{case p: ast.HasLineColumn => p}
+              .getOrElse(ast.NoPosition)
 
             type PhaseData = (State, RecordedPathConditions, Set[FunctionDecl], Seq[MacroDecl])
             var phase1data: Vector[PhaseData] = Vector.empty
@@ -304,19 +307,19 @@ object executor extends ExecutionRules {
             (executionFlowController.locally(sBody, v)((s0, v0) => {
               v0.decider.prover.comment("Loop head block: Check well-definedness of invariant")
               val mark = v0.decider.setPathConditionMark()
-              val s0a = if (debugOn) v.startKeyHeap(s0, "nil", InhaleInv) else s0
+              val s0a = if (debugOn) v.startKeyHeap(s0, DummyLabel, InhaleInv) else s0
               produces(s0a, freshSnap, invs, ContractNotWellformed, v0, analysisInfosInv)((s1, v1) => {
                 val s1a = if (debugOn) v1.finishKeyHeap(s1) else s1
                 phase1data = phase1data :+ (s1a,
                                             v1.decider.pcs.after(mark),
-                                            v1.decider.freshFunctions /* [BRANCH-PARALLELISATION] */ ,
-                                            v1.decider.freshMacros /* [BRANCH-PARALLELISATION] */ )
+                                            v1.decider.freshFunctions, /* [BRANCH-PARALLELISATION] */
+                                            v1.decider.freshMacros     /* [BRANCH-PARALLELISATION] */)
                 Success()
               })})
             combine executionFlowController.locally(sLocal, v)((s0, v0) => {
               v0.decider.prover.comment("Loop head block: Establish invariant")
               val s0a = if (debugOn)
-                v0.startKeyHeap(s0, v0.getDebugHeapLabel(s0).getOrElse("missingHeap"), ExhaleInv) else s0
+                v0.startKeyHeap(s0, v0.getDebugHeapLabel(s0).getOrElse(MissingLabel), ExhaleInv) else s0
               consumes(s0a, invs, false, LoopInvariantNotEstablished, v0, analysisInfosInv)((sLeftover, _, v1) => {
                 val sLeftover2 = if (debugOn) v1.finishKeyHeap(sLeftover) else sLeftover
                 val exhaleHeapRecord = Option.when(debugOn)({
@@ -336,7 +339,7 @@ object executor extends ExecutionRules {
                       v2.decider.pcs.markPathInfeasible(v2.decider.pcs.isPathMarkedInfeasible || pcs.isPathMarkedInfeasible)
                       if (v2.decider.pcs.infeasibilityNodeId.isEmpty) v2.decider.pcs.setCurrentInfeasibilityNode(pcs.infeasibilityNodeId)
                       v2.decider.assume(pcs.assumptionsWithNodeIds map { case (t, nodeId) => v.decider.analysisHooks.withLabel(t, nodeId) },
-                        Option.when(debugOn)(DebugExp.createInstance("Loop invariant", pcs.assumptionExps)), enforceAssumption=false, analysisInfosLoopInternal)
+                        Option.when(debugOn)(DebugInvariant(loopPos, pcs.assumptionExps)), enforceAssumption = false, analysisInfosLoopInternal)
                       v2.decider.prover.saturate(Verifier.config.proverSaturationTimeouts.afterInhale)
                       if (InfeasiblePath.skipInfeasiblePaths && v2.decider.checkSmoke(analysisInfosLoopInternal))
                         Success()
@@ -412,9 +415,10 @@ object executor extends ExecutionRules {
   private def callArgumentBindings(tArgs: Seq[Term], eArgsWithDAInfo: Seq[ast.Exp], eArgsNew: Option[Seq[ast.Exp]],
                                    analysisInfos: AnalysisInfos, v: Verifier): Seq[(Term, Option[ast.Exp])] = {
     if (Verifier.config.isDependencyAnalysisEnabled) {
-      tArgs.zip(eArgsWithDAInfo).map { case (tArg, eArg) =>
+      tArgs.zip(eArgsWithDAInfo).zipWithIndex.map { case ((tArg, eArg), i) =>
         val argNew = v.decider.fresh(tArg.sort, None)
-        v.decider.assume(Equals(argNew, tArg), None,
+        val debugExp = Option.when(debugOn)(DebugExp.awaitTerm("Call argument binding", eArg, eArgsNew.get(i), isInternal = false))
+        v.decider.assume(Equals(argNew, tArg), debugExp,
           analysisInfos.withMergeInfo(SimpleDependencyAnalysisMerge(DependencyAnalysisSourceInfo.createAnalysisSourceInfo(eArg))))
         (argNew, None)
       }
@@ -432,8 +436,8 @@ object executor extends ExecutionRules {
     val s = state.copy(h = magicWandSupporter.getExecutionHeap(state))
     val Q: (State, Verifier) => VerificationResult = (s, v) => {
       continuation(magicWandSupporter.moveToReserveHeap(s, v), v)}
-    val oldLabel = v.getDebugHeapLabel(s).getOrElse("missingHeap")
-    val oldPCS = v.decider.pcs.duplicate()
+    val oldLabel = if (debugOn) v.getDebugHeapLabel(s).getOrElse(MissingLabel) else MissingLabel
+    val oldPCS = if (debugOn) v.decider.pcs.duplicate() else v.decider.pcs
 
     /* For debugging-purposes only */
     stmt match {
@@ -453,7 +457,7 @@ object executor extends ExecutionRules {
 
       case ast.Label(name, _) =>
         val s1 = s.copy(oldHeaps = s.oldHeaps + (name -> magicWandSupporter.getEvalHeap(s, v)))
-        val s2 = if (debugOn) v.recordHeap(s1, name, oldLabel, CreateLabel, oldPCS) else s1
+        val s2 = if (debugOn) v.recordHeap(s1, NamedLabel(name), oldLabel, CreateLabel, oldPCS) else s1
         Q(s2, v)
 
       case ast.LocalVarDeclStmt(decl) =>
@@ -492,7 +496,7 @@ object executor extends ExecutionRules {
         val debugExp = Option.when(debugOn)(ast.NeCmp(x, ast.NullLit()())())
         val debugExpSubst = Option.when(debugOn)(ast.NeCmp(eRcvrNew.get, ast.NullLit()())())
 
-        v.decider.assume(tRcvr !== Null, debugExp, debugExpSubst, analysisInfos)
+        v.decider.assume(tRcvr !== Null, Option.when(debugOn)(DebugExp.awaitTerm(debugExp, debugExpSubst)), analysisInfos)
 
         val eRcvr = Option.when(debugOn)(Seq(x))
         val p = terms.FullPerm
@@ -511,13 +515,12 @@ object executor extends ExecutionRules {
             })
           }
         }
-        val ts = viper.silicon.state.utils.computeReferenceDisjointnesses(s, tRcvr)
-        val esNew = eRcvrNew.map(rcvr => BigAnd(viper.silicon.state.utils.computeReferenceDisjointnessesExp(s, rcvr)))
+        val heapLabel = Option.when(debugOn)(v.getDebugOldLabel(s, stmt.pos))
+        val tsEs = viper.silicon.state.utils.computeReferenceDisjointnesses(s, tRcvr, eRcvrNew, heapLabel)
         addFieldPerms(s, fields, v)((s1, v1) => {
           val s1a = s1.copy(g = s1.g + (x, (tRcvr, eRcvrNew)))
           val s1b = if (debugOn) v1.recordHeap(s1a, oldLabel, ExecStmt(stmt), oldPCS) else s1a
-          v1.decider.assume(ts, Option.when(debugOn)(DebugExp.createInstance(
-            Some("Reference Disjointness"), esNew, esNew, InsertionOrderedSet.empty)), enforceAssumption = false, analysisInfos)
+          v1.decider.assume(tsEs, Option.when(debugOn)(DebugGroup.awaitChildren("Reference disjointness")), analysisInfos)
           Q(s1b, v1)
         })
 
@@ -745,7 +748,7 @@ object executor extends ExecutionRules {
               val wildcards = s3.constrainableARPs -- s1.constrainableARPs
               predicateSupporter.unfold(s3, predicate, tArgs, eArgsNew, tPerm, ePermNew, wildcards, pve, v3, pa, analysisInfos)(
                 (s4, v4) => {
-                  v2.decider.finishDebugSubExp(s"unfolded ${pa.toString}")
+                  v4.decider.finishDebugSubExp(s"unfolded ${pa.toString}")
                   val s4a = if (debugOn) v4.finishKeyHeap(s4) else s4
                   Q(s4a, v4)
                 })
@@ -819,8 +822,14 @@ object executor extends ExecutionRules {
     executed
   }
 
-   private def ssaifyRhs(rhs: Term, rhsExp: ast.Exp, rhsExpNew: Option[ast.Exp], name: String, typ: ast.Type, v: Verifier, s : State,
-       analysisInfos: AnalysisInfos): (Term, Option[ast.Exp]) = {
+   private def ssaifyRhs(rhs: Term,
+                         rhsExp: ast.Exp,
+                         rhsExpNew: Option[ast.Exp],
+                         name: String,
+                         typ: ast.Type,
+                         v: Verifier,
+                         s: State,
+                         analysisInfos: AnalysisInfos): (Term, Option[ast.Exp]) = {
      rhs match {
        case _: Var | _: Literal if !Verifier.config.isDependencyAnalysisEnabled =>
          (rhs, rhsExpNew)
@@ -840,9 +849,7 @@ object executor extends ExecutionRules {
          val (eNew, debugExp) = if (debugOn) {
            val eRhs = rhsExp
            val eNew = ast.LocalVarWithVersion(simplifyVariableName(t.id.name), typ)(eRhs.pos, eRhs.info, eRhs.errT)
-           val exp = ast.EqCmp(ast.LocalVar(name, typ)(), eRhs)(eRhs.pos, eRhs.info, eRhs.errT)
-           val expNew = ast.EqCmp(eNew, rhsExpNew.get)()
-           val debugExp = DebugExp.createInstance(exp, expNew)
+           val debugExp = FreshVarDefinition.awaitTerm(name, typ, t, eNew, eRhs, rhsExpNew.get)
            (Some(eNew), Some(debugExp))
          } else {
             (None, None)

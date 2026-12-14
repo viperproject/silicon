@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// Copyright (c) 2011-2019 ETH Zurich.
+// Copyright (c) 2011-2026 ETH Zurich.
 
 package viper.silicon.rules
 
@@ -179,7 +179,7 @@ object moreCompleteExhaleSupporter extends SymbolicExecutionRules {
     }
 
     val (s1, taggedSnap, snapDefs, permSum, permSumExp) = summariseOnly(s, relevantChunks, resource, args, argsExp, knownValue, v)
-    v.decider.assumeDefinition(And(snapDefs), Option.when(debugOn)(DebugExp.createInstance("Snapshot", isInternal_ = true)),
+    v.decider.assumeDefinition(And(snapDefs), Option.when(debugOn)(DebugExp.awaitTerm("Snapshot", true)),
       analysisInfos.overrideDependencyType(OriginType.Internal))
     //    v.decider.assume(PermAtMost(permSum, FullPerm())) /* Done in StateConsolidator instead */
 
@@ -416,7 +416,7 @@ object moreCompleteExhaleSupporter extends SymbolicExecutionRules {
         newChunks foreach { ch =>
           val resource = Resources.resourceDescriptions(ch.resourceID)
           val pathCond = interpreter.buildPathConditionsForChunk(ch, resource.instanceProperties(s.mayAssumeUpperBounds))
-          pathCond.foreach(p => v.decider.assume(p._1, Option.when(debugOn)(DebugExp.createInstance(p._2, p._2)), analysisInfos))
+          pathCond.foreach(p => v.decider.assume(p._1, p._2, analysisInfos))
         }
         val newHeap = Heap(allChunks)
 
@@ -511,7 +511,7 @@ object moreCompleteExhaleSupporter extends SymbolicExecutionRules {
             ast.Implies(ast.Not(eqExp.get)(), ast.EqCmp(permTakenExp.get, ast.NoPerm()())())(pe.pos, pe.info, pe.errT))))
 
 
-        v.decider.assume(constraint, Option.when(debugOn)(DebugExp.createInstance(constraintExp, constraintExp)), analysisInfos)
+        v.decider.assume(constraint, Option.when(debugOn)(DebugExp.awaitTerm(constraintExp, constraintExp)), analysisInfos)
 
         newFr = newFr.recordPathSymbol(permTaken.applicable.asInstanceOf[Function]).recordConstraint(constraint)
 
@@ -530,7 +530,8 @@ object moreCompleteExhaleSupporter extends SymbolicExecutionRules {
     val constraintExp = permsExp.map(pe => ast.Implies(ast.NeCmp(totalPermSumExp.get, ast.NoPerm()())(),
       ast.And(ast.PermLeCmp(ast.NoPerm()(), totalPermTakenExp.get)(), ast.PermLeCmp(totalPermTakenExp.get, totalPermSumExp.get)())(pe.pos, pe.info, pe.errT))())
 
-    v.decider.assume(totalTakenBounds, constraintExp, constraintExp, analysisInfos)
+    val debugAssumption = Option.when(debugOn)(DebugExp.awaitTerm("Permission taken in consume", constraintExp.get, constraintExp.get, isInternal = true))
+    v.decider.assume(totalTakenBounds, debugAssumption, analysisInfos)
 
     newFr = newFr.recordConstraint(totalTakenBounds)
 
@@ -541,7 +542,8 @@ object moreCompleteExhaleSupporter extends SymbolicExecutionRules {
     v.decider.assert(termToAssert, analysisInfos) {
       case true =>
         val constraintExp = permsExp.map(pe => ast.EqCmp(pe, totalPermTakenExp.get)())
-        v.decider.assume(perms === totalPermTaken, Option.when(debugOn)(DebugExp.createInstance(constraintExp, constraintExp)), analysisInfos)
+        v.decider.assume(perms === totalPermTaken, Option.when(debugOn)(DebugExp.awaitTerm(constraintExp, constraintExp)), analysisInfos)
+        v.decider.finishDebugSubExp(s"consume permissions for ${resource.toString()}")
         if (returnSnap) {
           summarise(s1, relevantChunks.toSeq, resource, args, argsExp, None, v)((s2, snap, _, _, v1) =>
             Q(s2, updatedChunks, Some(snap), v1))
@@ -592,7 +594,8 @@ object moreCompleteExhaleSupporter extends SymbolicExecutionRules {
       relevantChunks foreach (chunk => {
         val instantiatedPermSum = permissionSum.replace(freeReceiver, chunk.args.head)
         val exp = permissionSumExp.map(pse => ast.PermLeCmp(replaceVarsInExp(pse, Seq(freeReceiverExp.name), Seq(chunk.argsExp.get.head)), ast.FullPerm()())())
-        v.decider.assume(PermAtMost(instantiatedPermSum, FullPerm), exp, exp, analysisInfos.overrideDependencyType(OriginType.Internal))
+        v.decider.assume(PermAtMost(instantiatedPermSum, FullPerm), Option.when(debugOn)(DebugExp.awaitTerm(exp, exp)),
+          analysisInfos.overrideDependencyType(OriginType.Internal))
       })
     }
   }

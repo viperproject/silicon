@@ -7,6 +7,7 @@
 package viper.silicon.decider
 
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
+import viper.silicon.debugger.PreDebugAssumption
 import viper.silicon.dependencyAnalysis._
 import viper.silicon.dependencyAnalysis.graph._
 import viper.silicon.state.chunks.GeneralChunk
@@ -99,7 +100,9 @@ trait DependencyAnalysisAwareDeciderProvider extends DefaultDeciderProvider { v:
         dependencyAnalyzer.addAssumption(assumption, analysisInfos, description)
     }
 
-    override protected def assumeWithoutSmokeChecks(terms: InsertionOrderedSet[Term], analysisInfos: AnalysisInfos, isDefinition: Boolean = false): Unit = {
+    override protected def assumeWithoutSmokeChecks(terms: InsertionOrderedSet[Term],
+                                                    isDefinition: Boolean,
+                                                    analysisInfos: AnalysisInfos): Unit = {
       /* The assumptions are registered first since the resulting node ids are needed to label the terms in the prover. */
       val nodeIds = registerAssumptions(terms, analysisInfos)
       assumeWithoutSmokeChecksInternal(terms, isDefinition, nodeIds)(t => prover.assume(t, DependencyAnalyzer.createAssumptionLabel(nodeIds(t))))
@@ -161,9 +164,10 @@ trait DependencyAnalysisAwareDeciderProvider extends DefaultDeciderProvider { v:
       }
     }
 
-    override def handleFailedAssertion(failedAssertion: Term, e: Option[ast.Exp], finalExp: Option[ast.Exp], analysisInfos: AnalysisInfos, assumeFailedAssertion: Boolean): Unit = {
+    override def handleFailedAssertion(failedAssertion: Term, debugAssumption: Option[PreDebugAssumption],
+                                       analysisInfos: AnalysisInfos, assumeFailedAssertion: Boolean): Unit = {
       dependencyAnalyzer.addAssertionFailedNode(failedAssertion, analysisInfos)
-      super.handleFailedAssertion(failedAssertion, e, finalExp, analysisInfos, assumeFailedAssertion)
+      super.handleFailedAssertion(failedAssertion, debugAssumption, analysisInfos, assumeFailedAssertion)
     }
 
     override def handleInfeasiblePath(hasAssertions: Boolean, hasAssumptions: Boolean, analysisInfos: AnalysisInfos): Unit = {

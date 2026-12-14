@@ -1,6 +1,25 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+//
+// Copyright (c) 2011-2026 ETH Zurich.
+
 package viper.silicon.debugger
 
+import java.nio.file.Paths
+import scala.io.StdIn.readLine
+
+import viper.silver.ast
+import viper.silver.ast._
+import viper.silver.ast.utility.Simplifier
+import viper.silver.parser._
+import viper.silver.reporter.{NoopReporter, Reporter}
+import viper.silver.utility.Common.OptionOps
+import viper.silver.verifier.errors.ContractNotWellformed
+import viper.silver.verifier.{ErrorReason, PartialVerificationError}
+
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
+import viper.silicon.debugger.DebugGroupNode.termsOf
 import viper.silicon.decider.{Cvc5ProverStdIO, RecordedPathConditions, Z3ProverStdIO}
 import viper.silicon.dependencyAnalysis.NoopAnalysisInfos
 import viper.silicon.interfaces.{Failure, SiliconDebuggingFailureContext, Success, VerificationResult}
@@ -13,17 +32,6 @@ import viper.silicon.state.terms.{Term, True}
 import viper.silicon.state.{Heap, IdentifierFactory, State}
 import viper.silicon.utils.ast.simplifyVariableName
 import viper.silicon.verifier.{MainVerifier, Verifier, WorkerVerifier}
-import viper.silver.ast
-import viper.silver.ast._
-import viper.silver.ast.utility.Simplifier
-import viper.silver.parser._
-import viper.silver.reporter.{NoopReporter, Reporter}
-import viper.silver.verifier.errors.ContractNotWellformed
-import viper.silver.verifier.{ErrorReason, PartialVerificationError}
-
-import java.nio.file.Paths
-import scala.collection.mutable
-import scala.io.StdIn.readLine
 
 case class ProofObligation(s: State,
                            v: Verifier,
@@ -31,20 +39,28 @@ case class ProofObligation(s: State,
                            preambleAssumptions: Seq[DebugAxiom],
                            branchConditions: Seq[Term],
                            branchConditionExps: Seq[(ast.Exp, ast.Exp)],
-                           assumptionsExp: InsertionOrderedSet[DebugExp],
+                           assumptionsExp: InsertionOrderedSet[AnyDebugNode],
                            assertion: Term,
                            eAssertion: DebugExp,
                            timeout: Option[Int],
-                           printConfig: DebugExpPrintConfiguration,
+                           printConfig: DebugPrintConfiguration,
                            originalErrorReason: ErrorReason,
                            resolver: DebugResolver,
-                           translator: DebugTranslator
-                          ){
+                           translator: DebugTranslator) {
 
   def removeAssumptions(ids: Seq[Int]): ProofObligation = {
-    val newAssumptionsExp = assumptionsExp.filter(a => !ids.contains(a.id)).map(c => c.removeChildrenById(ids))
+    val newAssumptionsExp = assumptionsExp.filter(a => !ids.contains(a.id)).map[DebugNode[_]] {
+      case assumption: DebugAssumptionNode[_] => assumption
+      case group: DebugGroupNode[_] => group.removeChildrenById(ids)
+    }
     this.copy(assumptionsExp = newAssumptionsExp)
   }
+
+  def findAssumption(id: Int): Option[AnyDebugNode] =
+    assumptionsExp.iterator.map[Option[AnyDebugNode]] {
+      case ass: DebugAssumptionNode[_] => Option.when(ass.id == id)(ass)
+      case group: DebugGroupNode[_] => group.getNodeWithId(id)
+    }.collectFirst { case Some(node) => node }
 
   private lazy val originalErrorInfo: String =
     s"Original Error: " +
@@ -83,27 +99,24 @@ case class ProofObligation(s: State,
     else h.values.map(c => s"$tabs${chunkString(c)}\n").mkString("")
   }
 
-  private def debugHeapString(label: String, heapRecord: HeapRecord): String = {
+  private def debugHeapString(label: HeapLabel, heapRecord: HeapRecord): String = {
     val condString = if (heapRecord.branchConds.nonEmpty)
       "\tNew branch conditions: " + heapRecord.branchConds.map(bc => bc._1.toString).mkString(", ") + "\n"
     else ""
-    s"Heap $label:\n" +
-      s"\tParent: ${heapRecord.parentLabel}\n" +
+    s"Heap ${label.label}:\n" +
+      s"\tParent: ${heapRecord.parentLabel.label}\n" +
       s"\tCause: ${causeToString(heapRecord.cause)}\n" +
       condString +
       heapChunksString(heapRecord.heap) + "\n" +
       heapRecord.intermediateHeaps.map { case (l, r) => intermediateHeapString(l, r) + "\n" }.mkString("")
   }
 
-  private def intermediateHeapString(label: String, heapRecord: IntermediateHeapRecord): String = {
+  private def intermediateHeapString(label: HeapLabel, heapRecord: IntermediateHeapRecord): String = {
     val condString = if (heapRecord.newBranchConds.nonEmpty)
       "\t\tNew branch conditions: " + heapRecord.newBranchConds.map(bc => bc._1.toString).mkString(", ") + "\n"
     else ""
-    val causeString = heapRecord.intermediateCause match {
-      case Some(cause) => s"\t\tCause: ${causeToString(cause)}\n"
-      case None => ""
-    }
-    s"\tIntermediate heap $label:\n" +
+    val causeString = heapRecord.intermediateCause.mapOrElse(cause => s"\t\tCause: ${causeToString(cause)}\n", "")
+    s"\tIntermediate heap ${label.label}:\n" +
       causeString +
       condString +
       heapChunksString(heapRecord.heap, isIntermediateHeap = true)
@@ -114,7 +127,7 @@ case class ProofObligation(s: State,
       case None => ""
       case Some((label, cause, _, heaps)) =>
         s"Current intermediate heaps:\n" +
-          s"\tParent: $label\n" +
+          s"\tParent: ${label.label}\n" +
           s"\tCause: ${causeToString(cause)}\n\n" +
           heaps.map { case (l, r) => intermediateHeapString(l, r) + "\n" }.mkString("")
     }
@@ -124,7 +137,7 @@ case class ProofObligation(s: State,
     if (!printConfig.printOldHeaps)
       s"Heap:\n${heapChunksString(s.h)}\n"
     else {
-      val currLabel = v.getDebugHeapLabel(s).map(" (" + _ + ")").getOrElse("")
+      val currLabel = v.getDebugHeapLabel(s).mapOrElse(" (" + _.label + ")", "")
       s"Current Heap$currLabel:\n${heapChunksString(s.h)}\n" +
         s.debugOldHeaps.map { case (label, dh) => debugHeapString(label, dh) }.mkString("") +
         tempHeapString(s.temporaryHeapRecord)
@@ -202,9 +215,12 @@ case class ProofObligation(s: State,
   }
 
   private def assumptionString: String = {
-    val filteredAssumptions = assumptionsExp.filter(d => !d.isInternal || printConfig.isPrintInternalEnabled)
+    val filteredAssumptions = if (printConfig.isPrintInternalEnabled) assumptionsExp
+    else assumptionsExp.filter(d => !d.isInternal)
+
     if (filteredAssumptions.nonEmpty) {
-      s"Assumptions: ${filteredAssumptions.foldLeft[String]("")((s, de) => s + de.toString(printConfig))}\n\n"
+      "Assumptions: \n" +
+        filteredAssumptions.foldLeft[String]("")((s, de) => s + de.toString(printConfig) + "\n") + "\n"
     } else {
       ""
     }
@@ -226,13 +242,8 @@ case class ProofObligation(s: State,
     }
   }
 
-  private def assertionString: String = {
-    if (eAssertion.finalExp.isDefined){
-      s"Assertion:\n\t$eAssertion\n\n"
-    } else {
-      eAssertion.description.get
-    }
-  }
+  private def assertionString: String =
+    s"Assertion\n${eAssertion.toString(printConfig)}\n\n"
 
   override def toString: String = {
     "\n" + originalErrorInfo + branchConditionString + storeString + heapString +
@@ -302,6 +313,7 @@ class SiliconDebugger(verificationResults: List[VerificationResult],
         println(s"Debugging results are not available. No failure context found.")
         return None
       }
+
       val failureContext = failureContexts.head
       if (failureContext.state.isEmpty || failureContext.verifier.isEmpty) {
         println(s"State or verifier not found.")
@@ -311,7 +323,7 @@ class SiliconDebugger(verificationResults: List[VerificationResult],
       val obl = Some(ProofObligation(failureContext.state.get, failureContext.verifier.get, failureContext.proverDecls, failureContext.preambleAssumptions,
         failureContext.branchConditions, failureContext.branchConditionExps, failureContext.assumptions,
         failureContext.failedAssertion, failureContext.failedAssertionExp, None,
-        new DebugExpPrintConfiguration, currResult.message.reason,
+        new DebugPrintConfiguration, currResult.message.reason,
         new DebugResolver(this.pprogram, this.resolver.names), new DebugTranslator(this.pprogram, translator.getMembers())))
       println(s"Current obligation:\n${obl.get}")
       obl
@@ -349,7 +361,7 @@ class SiliconDebugger(verificationResults: List[VerificationResult],
     obl.preambleAssumptions foreach (a => v.decider.prover.assumeAxioms(a.terms, a.description))
 
     println("Initializing prover...")
-    obl.assumptionsExp foreach (debugExp => v.decider.debuggerAssume(debugExp.getAllTerms(new mutable.HashSet()), debugExp))
+    obl.assumptionsExp foreach (debugExp => v.decider.debuggerAssume(termsOf(debugExp), debugExp))
     obl.copy(v = v)
   }
 
@@ -443,20 +455,14 @@ class SiliconDebugger(verificationResults: List[VerificationResult],
     val indexOpt = userInput.trim.toIntOption
     indexOpt match {
       case Some(id) =>
-        val toSearch = obl.assumptionsExp.toSeq
-        var found: Option[DebugExp] = None
-        var i = 0
-        while (found.isEmpty && i < toSearch.size) {
-          found = toSearch(i).getExpWithId(id, new mutable.HashSet())
-          i += 1
-        }
-        if (found.isDefined) {
-          val filteredChildren = found.get.children.filter(d => !d.isInternal || obl.printConfig.isPrintInternalEnabled)
-          if (filteredChildren.nonEmpty) {
-            println(s"${filteredChildren.foldLeft[String]("")((s, de) => s + de.toString(obl.printConfig))}\n\n")
-          }
-        } else {
-          println("Assumption not found")
+        obl.findAssumption(id) match {
+          case None => println("Assumption not found")
+          case Some(_: DebugAssumptionNode[_]) => println("Assumption has no children")
+          case Some(ass: DebugGroupNode[_]) =>
+            val filteredChildren = if (obl.printConfig.isPrintInternalEnabled) ass.children else ass.children.filter(!_.isInternal)
+            if (filteredChildren.nonEmpty) {
+              println(filteredChildren.foldLeft[String]("")((s, de) => s + de.toString(obl.printConfig) + "\n"))
+            }
         }
       case None =>
         println("Invalid input")
@@ -467,8 +473,28 @@ class SiliconDebugger(verificationResults: List[VerificationResult],
     println(s"Enter the assumptions you want to remove:")
     val userInput = readLine()
     val indices = userInput.split(",").map(s => s.trim.toIntOption).filter(o => o.isDefined).map(i => i.get).toSeq
-    println(s"Removing assumptions with IDs ${indices.mkString(",")}")
-    val oblTmp = obl.removeAssumptions(indices)
+
+    /* Groups record the terms that were actually assumed, so a node can only be removed if its terms were
+     * assumed as they are, rather than as part of a larger term (e.g. under an implication or quantifier). */
+    val termsBefore = DebugGroupNode.termsOf(obl.assumptionsExp)
+    val removable = indices.flatMap(id => obl.findAssumption(id) match {
+      case None =>
+        println(s"No assumption with ID $id")
+        None
+      case Some(node) if !DebugGroupNode.termsOf(Seq(node)).subsetOf(termsBefore) =>
+        println(s"Assumption $id was assumed as part of a larger assumption (e.g. under an implication or " +
+          s"quantifier) and cannot be removed on its own; remove the enclosing assumption instead")
+        None
+      case Some(node) => Some(id -> node)
+    })
+    println(s"Removing assumptions with IDs ${removable.map(_._1).mkString(",")}")
+    val oblTmp = obl.removeAssumptions(removable.map(_._1))
+
+    val termsAfter = DebugGroupNode.termsOf(oblTmp.assumptionsExp)
+    removable.foreach { case (id, node) =>
+      if (DebugGroupNode.termsOf(Seq(node)).exists(termsAfter.contains))
+        println(s"Assumption $id is also assumed by another assumption, which still assumes it")
+    }
     initVerifier(oblTmp, obl.v.decider.prover.name, lastSolverOptions)
   }
 
@@ -481,7 +507,8 @@ class SiliconDebugger(verificationResults: List[VerificationResult],
       val assumptionE = translateStringToExp(userInput, obl)
       evalAssumption(assumptionE, obl, free, obl.v) match {
         case Some((resS, resT, resE, evalAssumptions)) =>
-          val allAssumptions = obl.assumptionsExp ++ evalAssumptions + DebugExp.createInstance(assumptionE, resE).withTerm(resT)
+          val newDE = DebugExp(None, isInternal = false, resT, Some(assumptionE), Some(resE))
+          val allAssumptions = obl.assumptionsExp ++ evalAssumptions + newDE
           obl.copy(s = resS, assumptionsExp = allAssumptions)
         case None =>
           obl
@@ -508,7 +535,8 @@ class SiliconDebugger(verificationResults: List[VerificationResult],
       })
       verificationResult match {
         case Success() =>
-          obl.copy(assumptionsExp = resV.decider.pcs.assumptionExps, assertion = resT, eAssertion = DebugExp.createInstance(resE, resE), v = resV)
+          val eAssertion = DebugExp(None, isInternal = false, resT, Some(resE), Some(resE))
+          obl.copy(assumptionsExp = resV.decider.pcs.assumptionExps, assertion = resT, eAssertion = eAssertion, v = resV)
         case _ =>
           throw new UnknownError("Error while evaluating expression: " + verificationResult.toString)
       }
@@ -559,7 +587,7 @@ class SiliconDebugger(verificationResults: List[VerificationResult],
     translatePExp(pexp)
   }
 
-  private def evalAssumption(e: ast.Exp, obl: ProofObligation, isFree: Boolean, v: Verifier): Option[(State, Term, ast.Exp, InsertionOrderedSet[DebugExp])] = {
+  private def evalAssumption(e: ast.Exp, obl: ProofObligation, isFree: Boolean, v: Verifier): Option[(State, Term, ast.Exp, InsertionOrderedSet[AnyDebugNode])] = {
     var resT: Term = null
     var resS: State = null
     var resE: ast.Exp = null
@@ -611,6 +639,13 @@ class SiliconDebugger(verificationResults: List[VerificationResult],
       case _ =>
     }
 
+    println(s"Enter the new value for printInternalTermRepresentation:")
+    readLine().toLowerCase match {
+      case "true" | "1" | "t" => obl.printConfig.printInternalTermRepresentation = true
+      case "false" | "0" | "f" => obl.printConfig.printInternalTermRepresentation = false
+      case _ =>
+    }
+
     println(s"Enter the new value for nChildrenToShow:")
     readLine().toIntOption match {
       case Some(value) => obl.printConfig.nChildrenToShow = value
@@ -620,24 +655,17 @@ class SiliconDebugger(verificationResults: List[VerificationResult],
     println(s"Enter the new value for printHierarchyLevel:")
     obl.printConfig.setPrintHierarchyLevel(readLine())
 
-    println(s"Enter the new value for isPrintAxiomsEnabled:")
-    readLine().toLowerCase match {
-      case "true" | "1" | "t" => obl.printConfig.isPrintAxiomsEnabled = true
-      case "false" | "0" | "f" => obl.printConfig.isPrintAxiomsEnabled = false
-      case _ =>
-    }
-
-    println(s"Enter the new value for printInternalTermRepresentation:")
-    readLine().toLowerCase match {
-      case "true" | "1" | "t" => obl.printConfig.printInternalTermRepresentation = true
-      case "false" | "0" | "f" => obl.printConfig.printInternalTermRepresentation = false
-      case _ =>
-    }
-
     println(s"Enter the new value for printOldHeaps:")
     readLine().toLowerCase match {
       case "true" | "1" | "t" => obl.printConfig.printOldHeaps = true
       case "false" | "0" | "f" => obl.printConfig.printOldHeaps = false
+      case _ =>
+    }
+
+    println(s"Enter the new value for isPrintAxiomsEnabled:")
+    readLine().toLowerCase match {
+      case "true" | "1" | "t" => obl.printConfig.isPrintAxiomsEnabled = true
+      case "false" | "0" | "f" => obl.printConfig.isPrintAxiomsEnabled = false
       case _ =>
     }
   }
