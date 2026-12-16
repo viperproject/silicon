@@ -557,7 +557,16 @@ abstract class ProverStdIO(uniqueId: String,
     output.println(out)
   }
 
-  override def getModel(): Model = Model(lastModel)
+  override def getModel(): Model = try {
+    Model(lastModel)
+  } catch {
+    case e: Exception =>
+      val msg = s"The prover's model could not be parsed, e.g. because it contains a quantified function " +
+        s"interpretation the model parser does not support; continuing without a counterexample. Cause: ${e.getMessage}"
+      reporter report InternalWarningMessage(msg)
+      logger warn msg
+      Model(scala.collection.immutable.Map.empty[String, viper.silver.verifier.ModelEntry])
+  }
 
   override def getReasonUnknown(): String = lastReasonUnknown
 
