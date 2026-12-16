@@ -1060,7 +1060,8 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     evalExp(e, obl, v, msgs) flatMap { case (resS, resT, resE, resV, evalAssumptions) =>
       val proved = isFree || resV.decider.prover.assert(resT, None)
       if (proved) {
-        msgs += DebugMessage.info("Assumption was added successfully!")
+        msgs += DebugMessage.info(
+          if (isFree) s"Added $e to the assumptions." else s"Proved $e and added it as an assumption.")
         // Created before telling the prover about it, so that it can already label it for a later :prove's UNSAT
         // core (see Decider.debuggerAssume); otherwise this assumption's first :prove could never show it as used,
         // since it would still have no label to report.
@@ -1068,7 +1069,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
         resV.asInstanceOf[WorkerVerifier].decider.debuggerAssume(debugExp.getAllTerms(new mutable.HashSet()), debugExp)
         Some((resS, debugExp, evalAssumptions))
       } else {
-        msgs += DebugMessage.error("Fail! Could not prove assumption. Skipping")
+        msgs += DebugMessage.error(s"Fail! Could not prove $e. Skipping")
         None
       }
     }
