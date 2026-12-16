@@ -88,4 +88,43 @@ class DebugRunControllerTests extends AnyFunSuite {
       controller.abort("test finished")
     }
   }
+
+  test("a breakpoint stops at a function's precondition (at its call site) and at its postcondition") {
+    val listener = new RecordingListener
+    val controller = new DebugRunController(listener)
+
+    val backend = new Silicon(List("startedBy" -> s"Unit test ${this.getClass.getSimpleName}"))
+    backend.parseCommandLine(List("--enableDebugging", "--ignoreFile", "dummy.sil"))
+    backend.start()
+    backend.debugHook = Some(controller)
+
+    val frontend = new tests.DummyFrontend
+    frontend.init(backend)
+    val program = tests.loadProgram("debuggerCli/", "functionBreakpoint", frontend)
+    val file = Paths.get(getClass.getClassLoader.getResource("debuggerCli/functionBreakpoint.vpr").toURI).toString
+
+    // Before `requires x > 0` (line 2) and before `ensures result > x` (line 3).
+    controller.setBreakpoints(file, Seq(BreakpointRequest(2), BreakpointRequest(3)))
+
+    val verifyThread = new Thread(() => tests.verifyProgram(program, frontend))
+    verifyThread.setDaemon(true)
+    verifyThread.start()
+
+    try {
+      // The order in which Silicon verifies functions and methods is not guaranteed, so either breakpoint may
+      // be hit first; both must be hit exactly once as the verification of the whole file proceeds.
+      val first = listener.pauses.poll(60, TimeUnit.SECONDS)
+      assert(first != null, "never paused at the function's precondition or postcondition")
+      controller.resume()
+      val second = listener.pauses.poll(60, TimeUnit.SECONDS)
+      assert(second != null, "paused only once; expected both the precondition and the postcondition to stop")
+      val lines = Set(first, second).map(_.position.map(_.startLine))
+      assert(lines == Set(Some(2), Some(3)), s"expected pauses at lines 2 and 3, got: $lines")
+
+      controller.resume()
+    } finally {
+      verifyThread.join(60000)
+      controller.abort("test finished")
+    }
+  }
 }

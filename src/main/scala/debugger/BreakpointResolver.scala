@@ -37,10 +37,10 @@ object StatementLocation {
 sealed trait SpecificationKind
 
 object SpecificationKind {
-  /** Checked at every call of the method. */
-  case class Precondition(method: String) extends SpecificationKind
-  /** Checked at the end of the method. */
-  case class Postcondition(method: String) extends SpecificationKind
+  /** Checked at every call of the method, or at every call of the function. */
+  case class Precondition(member: String) extends SpecificationKind
+  /** Checked at the end of the method, or of the function. */
+  case class Postcondition(member: String) extends SpecificationKind
   /** Checked before the loop and after its body. */
   case object LoopInvariant extends SpecificationKind
 }
@@ -51,12 +51,14 @@ object SpecificationKind {
   * Only statements that Silicon executes one by one (see [[viper.silicon.rules.executor]]) can be stopped at:
   * sequences, conditionals and loops are turned into control flow and are never executed as statements. A
   * breakpoint on a line without such a statement moves to the next line that has one, within the same method.
+  * Functions have no statements at all - they are pure expressions - so a breakpoint in a function can only stop
+  * at a conjunct of its specification, never mid-body.
   *
-  * A breakpoint on a line of a precondition, postcondition or loop invariant of a method stops before a (top-level)
-  * conjunct of it is checked: the first conjunct that starts on that line or, if there is none, the last one that
-  * starts before it. It stops
-  * wherever the verification checks the conjunct, see [[SpecificationKind]]; it does not stop where the
-  * specification is assumed (e.g. a precondition at the start of the method).
+  * A breakpoint on a line of a precondition, postcondition or loop invariant of a method or function stops before
+  * a (top-level) conjunct of it is checked: the first conjunct that starts on that line or, if there is none, the
+  * last one that starts before it. It stops wherever the verification checks the conjunct, see
+  * [[SpecificationKind]]; it does not stop where the specification is assumed (e.g. a precondition at the start of
+  * the method, or of the function).
   */
 class BreakpointResolver(program: ast.Program) {
 
@@ -66,7 +68,7 @@ class BreakpointResolver(program: ast.Program) {
   private case class Member(file: String, startLine: Int, endLine: Int, statements: Seq[StatementLocation],
                             clauses: Seq[Clause])
 
-  private val members: Seq[Member] = program.methods.flatMap { m =>
+  private val methodMembers: Seq[Member] = program.methods.flatMap { m =>
     (m.pos, m.body) match {
       case (sp: ast.AbstractSourcePosition, Some(body)) =>
         val statements = body.deepCollect {
@@ -82,6 +84,24 @@ class BreakpointResolver(program: ast.Program) {
       case _ => None
     }
   }
+
+  /** Functions have no statements to stop at, only the conjuncts of their `requires`/`ensures`: the precondition
+    * is checked at every call site (like a method's), and the postcondition at the end of the function's own
+    * verification (like a method's). */
+  private val functionMembers: Seq[Member] = program.functions.flatMap { f =>
+    f.pos match {
+      case sp: ast.AbstractSourcePosition =>
+        val specs =
+          f.pres.map(_ -> SpecificationKind.Precondition(f.name)) ++
+          f.posts.map(_ -> SpecificationKind.Postcondition(f.name))
+        val clauses = specs.flatMap { case (e, kind) => clause(e, kind) }
+        Option.when(clauses.nonEmpty)(Member(StatementLocation.normalize(sp.file), sp.start.line,
+          sp.end.getOrElse(sp.start).line, Seq.empty, clauses))
+      case _ => None
+    }
+  }
+
+  private val members: Seq[Member] = methodMembers ++ functionMembers
 
   /** The clause of specification `e`; its conjuncts are the ones Silicon consumes one by one (see `consumes`). */
   private def clause(e: ast.Exp, kind: SpecificationKind): Option[Clause] = e.pos match {

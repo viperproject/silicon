@@ -1,0 +1,12 @@
+function f(x: Int): Int
+  requires x > 0
+  ensures result > x
+{
+  x + 1
+}
+
+method test(y: Int)
+{
+  var z: Int
+  z := f(y)
+}
