@@ -73,7 +73,7 @@ class SiliconDebuggerCli(session: SiliconDebugSession,
           case "af" | "assume" | "add free assumption" => addAssumption(free = true)
           case "ap" | "assert" | "add and prove assumption" => addAssumption(free = false)
           // Printed now (unlike other commands that don't change the model): a successful :prove marks which
-          // assumptions Z3 actually used (DebugNode.usedInProof), which is worth showing right away.
+          // assumptions Z3 actually used (ExportNode.usedInProof), which is worth showing right away.
           case "p" | "prove" => report(session.prove())
           case "x" | "ce" | "counterexample" => showCounterexample()
           case "c" | "config" => changePrintConfiguration()

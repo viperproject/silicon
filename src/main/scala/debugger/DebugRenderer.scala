@@ -31,7 +31,7 @@ object DebugRenderer {
       s"\n\t\t${e.message}\n\n"
 
   /** A flat section, whose entries are printed one per line: branch conditions, the store. */
-  private def renderSection(title: String, nodes: Seq[DebugNode], emptyText: Option[String] = None): String = {
+  private def renderSection(title: String, nodes: Seq[ExportNode], emptyText: Option[String] = None): String = {
     val entries = if (nodes.isEmpty && emptyText.isDefined) emptyText.toSeq else nodes.map(n => n.label + renderOrigin(n))
     s"$title:\n\t\t${entries.mkString("\n\t\t")}\n\n"
   }
@@ -49,30 +49,30 @@ object DebugRenderer {
       h.intermediateHeaps.map(ih => renderHeap(ih, depth + 1)).mkString
   }
 
-  private def renderHandle(n: DebugNode): String = n.handle.map(h => s"[$h] ").getOrElse("")
+  private def renderHandle(n: ExportNode): String = n.handle.map(h => s"[$h] ").getOrElse("")
 
   /**
     * Marks what the user changed with debugger commands, so that it can be told apart from what comes from the
     * program; for a node the user did not change, says where the dependency analysis says it came from, if it ran.
     */
-  private def renderOrigin(n: DebugNode, verb: String = "added"): String =
+  private def renderOrigin(n: ExportNode, verb: String = "added"): String =
     n.origin.map(c => s"    ($verb by: $c)")
       .orElse(n.dependencySource.map(s => s"    (from: $s)"))
       .getOrElse("")
 
-  private def renderRemoved(removed: Seq[DebugNode]): String =
+  private def renderRemoved(removed: Seq[ExportNode]): String =
     if (removed.isEmpty) ""
     else s"Removed in the debugger: ${removed.map(n =>
-      if (n.kind == DebugNodeKind.Chunk) s"\n\t${n.label}${renderOrigin(n, "removed")}"
+      if (n.kind == ExportNodeKind.Chunk) s"\n\t${n.label}${renderOrigin(n, "removed")}"
       else renderNode(n, 0, originVerb = "removed")).mkString}\n\n"
 
-  private def renderAxioms(axioms: Seq[DebugNode]): String =
+  private def renderAxioms(axioms: Seq[ExportNode]): String =
     if (axioms.isEmpty) ""
     else s"Axioms: ${axioms.zipWithIndex.map { case (a, i) =>
       s"\n\t[A$i] ${a.label}:\n\t\t${a.children.map(_.label).mkString("\n\t\t")}\n"
     }.mkString}\n\n"
 
-  private def renderDeclarations(decls: Seq[DebugNode]): String =
+  private def renderDeclarations(decls: Seq[ExportNode]): String =
     if (decls.isEmpty) "" else s"Declarations: ${decls.map(d => s"\n\t${d.label}").mkString}\n\n"
 
   /** The assumptions from the program, then a section for each debugger command that added assumptions. */
@@ -85,15 +85,15 @@ object DebugRenderer {
       }.mkString
   }
 
-  private def renderAssertion(assertion: DebugNode): String =
-    if (assertion.kind == DebugNodeKind.Literal) assertion.label
+  private def renderAssertion(assertion: ExportNode): String =
+    if (assertion.kind == ExportNodeKind.Literal) assertion.label
     else s"Assertion:\n\t${renderNode(assertion, 0)}\n\n"
 
-  def renderNodes(nodes: Seq[DebugNode], depth: Int, showIds: Boolean = true): String =
+  def renderNodes(nodes: Seq[ExportNode], depth: Int, showIds: Boolean = true): String =
     nodes.map(renderNode(_, depth, showIds)).mkString
 
-  def renderNode(n: DebugNode, depth: Int, showIds: Boolean = true, originVerb: String = "added"): String =
-    if (n.kind == DebugNodeKind.Literal) n.label
+  def renderNode(n: ExportNode, depth: Int, showIds: Boolean = true, originVerb: String = "added"): String =
+    if (n.kind == ExportNodeKind.Literal) n.label
     else {
       // Only assumptions have ids the user can refer to; for other nodes they would just be noise.
       val id = if (showIds) "[" + n.id + "] " else ""
@@ -102,7 +102,7 @@ object DebugRenderer {
         renderChildren(n, depth, showIds)
     }
 
-  private def renderChildren(n: DebugNode, depth: Int, showIds: Boolean): String = {
+  private def renderChildren(n: ExportNode, depth: Int, showIds: Boolean): String = {
     if (n.childCount == 0) ""
     else if (n.childrenElided) "[...]"
     else {

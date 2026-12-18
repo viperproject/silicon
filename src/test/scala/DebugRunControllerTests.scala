@@ -23,7 +23,7 @@ class DebugRunControllerTests extends AnyFunSuite {
 
   /** The text of an obligation's assumptions (and their children), as `session.reset()` currently shows them. */
   private def assumptionTexts(session: SiliconDebugSession): Seq[String] = {
-    def flatten(n: DebugNode): Seq[String] = (n.label +: n.expString.toSeq) ++ n.children.flatMap(flatten)
+    def flatten(n: ExportNode): Seq[String] = (n.label +: n.expString.toSeq) ++ n.children.flatMap(flatten)
     session.reset().obligation.toSeq.flatMap(_.assumptions).flatMap(flatten(_))
   }
 

@@ -67,9 +67,9 @@ object CounterexampleModelBuilder {
   // -------------------------------------------------------------------------------------------------------
 
   /** A single `name -> value` entry, with the structure of the value as its children. */
-  private def valueNode(counter: IdCounter, name: String, entry: ExtractedModelEntry, depth: Int): DebugNode = {
+  private def valueNode(counter: IdCounter, name: String, entry: ExtractedModelEntry, depth: Int): ExportNode = {
     val (kind, value, children) = describe(counter, entry, depth)
-    DebugNode(counter.next(), kind, s"$name -> $value",
+    ExportNode(counter.next(), kind, s"$name -> $value",
       termString = Some(entry.toString.linesIterator.mkString(" ")),
       childCount = children.size, children = children)
   }
@@ -79,63 +79,63 @@ object CounterexampleModelBuilder {
     *
     * @return the kind of the node, the value shown next to the name, and the children.
     */
-  private def describe(counter: IdCounter, entry: ExtractedModelEntry, depth: Int): (String, String, Seq[DebugNode]) = {
+  private def describe(counter: IdCounter, entry: ExtractedModelEntry, depth: Int): (String, String, Seq[ExportNode]) = {
     if (depth >= MaxDepth) {
-      return (DebugNodeKind.Value, oneLine(entry), Seq.empty)
+      return (ExportNodeKind.Value, oneLine(entry), Seq.empty)
     }
     entry match {
       case RefEntry(name, fields) =>
         val children = fields.toSeq.sortBy(_._1).map { case (field, (value, perm)) =>
           val permString = perm.map(p => s" [${p.toString}]").getOrElse("")
           val (_, valueString, grandChildren) = describe(counter, value, depth + 1)
-          DebugNode(counter.next(), DebugNodeKind.Field, s"$field$permString -> $valueString",
+          ExportNode(counter.next(), ExportNodeKind.Field, s"$field$permString -> $valueString",
             childCount = grandChildren.size, children = grandChildren)
         }
-        (DebugNodeKind.Reference, name, children)
+        (ExportNodeKind.Reference, name, children)
 
-      case NullRefEntry(name) => (DebugNodeKind.Reference, s"null ($name)", Seq.empty)
-      case RecursiveRefEntry(name) => (DebugNodeKind.Reference, s"$name (recursive)", Seq.empty)
+      case NullRefEntry(name) => (ExportNodeKind.Reference, s"null ($name)", Seq.empty)
+      case RecursiveRefEntry(name) => (ExportNodeKind.Reference, s"$name (recursive)", Seq.empty)
 
       case SeqEntry(name, values) =>
-        (DebugNodeKind.Collection, s"$name, ${values.size} element(s)",
+        (ExportNodeKind.Collection, s"$name, ${values.size} element(s)",
           values.zipWithIndex.map { case (v, i) => valueNode(counter, s"[$i]", v, depth + 1) })
 
       case SetEntry(name, values) =>
-        (DebugNodeKind.Collection, s"$name, ${values.size} element(s)",
+        (ExportNodeKind.Collection, s"$name, ${values.size} element(s)",
           values.toSeq.zipWithIndex.map { case (v, i) => valueNode(counter, s"[$i]", v, depth + 1) })
 
       case MultiSetEntry(name, values) =>
-        (DebugNodeKind.Collection, s"$name, ${values.size} element(s)",
+        (ExportNodeKind.Collection, s"$name, ${values.size} element(s)",
           values.toSeq.map { case (v, n) => valueNode(counter, s"${n}x", v, depth + 1) })
 
       case PredHeapEntry(name, args, perm) =>
-        (DebugNodeKind.Predicate, s"$name(${args.map(oneLine).mkString(", ")})${perm.map(p => s" [$p]").getOrElse("")}",
+        (ExportNodeKind.Predicate, s"$name(${args.map(oneLine).mkString(", ")})${perm.map(p => s" [$p]").getOrElse("")}",
           Seq.empty)
 
       case ExtendedDomainValueEntry(original, info) =>
-        (DebugNodeKind.Domain, original.toString, info.toSeq.sortBy(_._1.fname).map { case (fn, value) =>
+        (ExportNodeKind.Domain, original.toString, info.toSeq.sortBy(_._1.fname).map { case (fn, value) =>
           valueNode(counter, fn.fname, value, depth + 1)
         })
 
-      case other => (DebugNodeKind.Value, oneLine(other), Seq.empty)
+      case other => (ExportNodeKind.Value, oneLine(other), Seq.empty)
     }
   }
 
-  private def domainNode(counter: IdCounter, domain: DomainEntry): DebugNode =
-    DebugNode(counter.next(), DebugNodeKind.Domain, domain.valueName,
+  private def domainNode(counter: IdCounter, domain: DomainEntry): ExportNode =
+    ExportNode(counter.next(), ExportNodeKind.Domain, domain.valueName,
       childCount = domain.functions.size,
       children = domain.functions.map(functionNode(counter, _)))
 
   /** A function of the model, with one child per argument tuple it is defined for. */
-  private def functionNode(counter: IdCounter, fn: ExtractedFunction): DebugNode = {
+  private def functionNode(counter: IdCounter, fn: ExtractedFunction): ExportNode = {
     val signature = s"${fn.fname}(${fn.argtypes.mkString(", ")}): ${fn.returnType}"
     val cases = fn.options.toSeq.map { case (args, value) =>
-      DebugNode(counter.next(), DebugNodeKind.FunctionCase,
+      ExportNode(counter.next(), ExportNodeKind.FunctionCase,
         s"${args.map(oneLine).mkString(", ")} -> ${oneLine(value)}")
     }
-    val default = DebugNode(counter.next(), DebugNodeKind.FunctionCase, s"otherwise -> ${oneLine(fn.default)}")
+    val default = ExportNode(counter.next(), ExportNodeKind.FunctionCase, s"otherwise -> ${oneLine(fn.default)}")
     val children = cases :+ default
-    DebugNode(counter.next(), DebugNodeKind.Function, signature, childCount = children.size, children = children)
+    ExportNode(counter.next(), ExportNodeKind.Function, signature, childCount = children.size, children = children)
   }
 
   private def oneLine(entry: ExtractedModelEntry): String = entry.toString.linesIterator.mkString(" ").trim

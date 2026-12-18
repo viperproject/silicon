@@ -198,7 +198,7 @@ class DebugExp(val id: Int,
   }
 
   /** The label of this node, i.e. `getTopLevelString` without indentation and without the `[id]` prefix. */
-  protected def topLevelLabel(filter: DebugNodeFilter): String = {
+  protected def topLevelLabel(filter: ExportNodeFilter): String = {
     val toDisplay = if (filter.useTermRepresentation) term else finalExp
     val delimiter = if (toDisplay.isDefined && description.isDefined) ": " else ""
     description.getOrElse("") + delimiter + toDisplay.getOrElse("")
@@ -209,7 +209,7 @@ class DebugExp(val id: Int,
 
   /** The counterpart of `childrenToString`: returns the child nodes, the total number of (non-internal)
     * children, and whether the children were dropped because the maximal depth was reached. */
-  protected def childNodes(currDepth: Int, maxDepth: Int, filter: DebugNodeFilter): (Seq[DebugNode], Int, Boolean) = {
+  protected def childNodes(currDepth: Int, maxDepth: Int, filter: ExportNodeFilter): (Seq[ExportNode], Int, Boolean) = {
     val nonInternalChildren = visibleChildren(filter.includeInternal, filter.useTermRepresentation)
     if (nonInternalChildren.isEmpty) (Seq.empty, 0, false)
     else if (maxDepth <= currDepth) (Seq.empty, nonInternalChildren.size, true)
@@ -221,17 +221,17 @@ class DebugExp(val id: Int,
   }
 
   /** The structured counterpart of `toString(currDepth, maxDepth, config)`. */
-  def toNode(currDepth: Int, maxDepth: Int, filter: DebugNodeFilter): Option[DebugNode] = {
+  def toNode(currDepth: Int, maxDepth: Int, filter: ExportNodeFilter): Option[ExportNode] = {
     if (isInternal_ && !filter.includeInternal) {
       return None
     }
     val (cs, count, elided) = childNodes(currDepth, filter.depthFor(id), filter)
-    Some(DebugNode(id, DebugNodeKind.Assumption, topLevelLabel(filter), description,
+    Some(ExportNode(id, ExportNodeKind.Assumption, topLevelLabel(filter), description,
       finalExp.map(_.toString), term.map(_.toString), isInternal_, count, elided, "", sourcePos, cs,
-      QuantifiedAssumption.quantifierOf(this).map(DebugNodeKind.quantifierName), dependencySource = dependencySource))
+      QuantifiedAssumption.quantifierOf(this).map(ExportNodeKind.quantifierName), dependencySource = dependencySource))
   }
 
-  def toNode(filter: DebugNodeFilter): Option[DebugNode] = toNode(0, filter.maxDepth, filter)
+  def toNode(filter: ExportNodeFilter): Option[ExportNode] = toNode(0, filter.maxDepth, filter)
 
 
   def toString(currDepth: Int, maxDepth: Int, config: DebugExpPrintConfiguration): String = {
@@ -305,17 +305,17 @@ class ImplicationDebugExp(id: Int,
     }
   }
 
-  override def toNode(currDepth: Int, maxDepth: Int, filter: DebugNodeFilter): Option[DebugNode] = {
+  override def toNode(currDepth: Int, maxDepth: Int, filter: ExportNodeFilter): Option[ExportNode] = {
     if (isInternal_ && !filter.includeInternal) {
       return None
     }
     if (children.nonEmpty) {
       val (cs, count, elided) = childNodes(currDepth, filter.depthFor(id), filter)
-      Some(DebugNode(id, DebugNodeKind.Implication, topLevelLabel(filter), description,
+      Some(ExportNode(id, ExportNodeKind.Implication, topLevelLabel(filter), description,
         finalExp.map(_.toString), term.map(_.toString), isInternal_, count, elided, " ==> ", sourcePos, cs,
         dependencySource = dependencySource))
     } else {
-      Some(DebugNode(id, DebugNodeKind.Literal, "true", isInternal = isInternal_))
+      Some(ExportNode(id, ExportNodeKind.Literal, "true", isInternal = isInternal_))
     }
   }
 }
@@ -357,19 +357,19 @@ class QuantifiedDebugExp(id: Int,
     }
   }
 
-  override def toNode(currDepth: Int, maxDepth: Int, filter: DebugNodeFilter): Option[DebugNode] = {
+  override def toNode(currDepth: Int, maxDepth: Int, filter: ExportNodeFilter): Option[ExportNode] = {
     if (isInternal_ && !filter.includeInternal) {
       return None
     }
     if (qvars.nonEmpty) {
       val (cs, count, elided) = childNodes(currDepth, filter.depthFor(id), filter)
       val label = (if (quantifier == "QA") "forall" else "exists") + " " + qvars.mkString(", ")
-      Some(DebugNode(id, DebugNodeKind.Quantified, label, description, None, None, isInternal_,
+      Some(ExportNode(id, ExportNodeKind.Quantified, label, description, None, None, isInternal_,
         count, elided, " :: ", qvars.headOption.flatMap(DebugSourcePos.from), cs,
-        QuantifiedAssumption.quantifierOf(this).map(DebugNodeKind.quantifierName), dependencySource = dependencySource))
+        QuantifiedAssumption.quantifierOf(this).map(ExportNodeKind.quantifierName), dependencySource = dependencySource))
     } else {
       // Matches `toString`, which does not print the children in this case.
-      Some(DebugNode(id, DebugNodeKind.Quantified, topLevelLabel(filter), description,
+      Some(ExportNode(id, ExportNodeKind.Quantified, topLevelLabel(filter), description,
         None, None, isInternal_, 0, childrenElided = false, "", None, Seq.empty, dependencySource = dependencySource))
     }
   }

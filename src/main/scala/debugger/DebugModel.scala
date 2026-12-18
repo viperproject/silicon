@@ -36,7 +36,7 @@ object DebugSourcePos {
   }
 }
 
-object DebugNodeKind {
+object ExportNodeKind {
   /** A node whose label is to be printed verbatim, without id or indentation. */
   val Literal = "literal"
   val Assumption = "assumption"
@@ -60,7 +60,7 @@ object DebugNodeKind {
   val Function = "function"
   val FunctionCase = "functionCase"
 
-  /** How [[DebugNode.quantifier]] names a quantifier. */
+  /** How [[ExportNode.quantifier]] names a quantifier. */
   def quantifierName(q: viper.silicon.state.terms.Quantifier): String =
     if (q == viper.silicon.state.terms.Exists) "exists" else "forall"
 }
@@ -86,7 +86,7 @@ object DebugNodeKind {
   * @param dependencySource where the dependency analysis says this came from, e.g. a loop invariant or the
   *                       precondition of a call; see [[DebugExp.dependencySource]].
   */
-case class DebugNode(id: Int,
+case class ExportNode(id: Int,
                      kind: String,
                      label: String,
                      description: Option[String] = None,
@@ -97,7 +97,7 @@ case class DebugNode(id: Int,
                      childrenElided: Boolean = false,
                      childSeparator: String = "",
                      pos: Option[DebugSourcePos] = None,
-                     children: Seq[DebugNode] = Seq.empty,
+                     children: Seq[ExportNode] = Seq.empty,
                      quantifier: Option[String] = None,
                      origin: Option[String] = None,
                      handle: Option[String] = None,
@@ -120,7 +120,7 @@ case class DebugNode(id: Int,
   * chunks of its own sets `showChunks` to false. */
 case class DebugHeapModel(title: String,
                           key: String,
-                          chunks: Seq[DebugNode],
+                          chunks: Seq[ExportNode],
                           details: Seq[String] = Seq.empty,
                           intermediateHeaps: Seq[DebugHeapModel] = Seq.empty,
                           showChunks: Boolean = true)
@@ -138,7 +138,7 @@ case class ErrorInfoModel(message: String,
                           memberName: Option[String])
 
 /** A named group of nodes; used for the sections of a counterexample. */
-case class DebugSectionModel(title: String, key: String, nodes: Seq[DebugNode])
+case class DebugSectionModel(title: String, key: String, nodes: Seq[ExportNode])
 
 /**
   * A counterexample: an assignment of values to the variables and heap locations of the current state that
@@ -156,13 +156,13 @@ case class CounterexampleModel(sections: Seq[DebugSectionModel],
 
 case class ObligationModel(failureIndex: Int,
                            originalError: ErrorInfoModel,
-                           branchConditions: Seq[DebugNode],
-                           store: Seq[DebugNode],
+                           branchConditions: Seq[ExportNode],
+                           store: Seq[ExportNode],
                            heaps: Seq[DebugHeapModel],
-                           axioms: Seq[DebugNode],
-                           declarations: Seq[DebugNode],
-                           assumptions: Seq[DebugNode],
-                           assertion: DebugNode,
+                           axioms: Seq[ExportNode],
+                           declarations: Seq[ExportNode],
+                           assumptions: Seq[ExportNode],
+                           assertion: ExportNode,
                            proverName: String,
                            proverArgs: Option[String],
                            timeoutMs: Option[Int],
@@ -172,17 +172,17 @@ case class ObligationModel(failureIndex: Int,
                            /** See [[ProofObligation.assertionOutdated]]. */
                            assertionOutdated: Boolean = false,
                            /** The assumptions and chunks from the program the user removed, with the command that
-                             * removed each as its [[DebugNode.origin]]; see [[UserChanges]]. */
-                           removed: Seq[DebugNode] = Seq.empty) {
+                             * removed each as its [[ExportNode.origin]]; see [[UserChanges]]. */
+                           removed: Seq[ExportNode] = Seq.empty) {
 
-  /** The assumptions from the program, i.e. those without an [[DebugNode.origin]]. */
-  def programAssumptions: Seq[DebugNode] = assumptions.filter(_.origin.isEmpty)
+  /** The assumptions from the program, i.e. those without an [[ExportNode.origin]]. */
+  def programAssumptions: Seq[ExportNode] = assumptions.filter(_.origin.isEmpty)
 
   /**
     * The assumptions the user added, grouped by the debugger command that added them, in the order in which the
     * commands were run. Commands with the same text, e.g. two `unfold cell(x)`, form a single group.
     */
-  def userAssumptionsByCommand: Seq[(String, Seq[DebugNode])] =
+  def userAssumptionsByCommand: Seq[(String, Seq[ExportNode])] =
     assumptions.flatMap(_.origin).distinct.map(c => c -> assumptions.filter(_.origin.contains(c)))
 }
 
@@ -230,7 +230,7 @@ object DebugCommandResult {
   * The CLI derives this from the user's [[DebugExpPrintConfiguration]] so that the rendered text is exactly
   * what it used to print; an IDE typically requests a shallow tree and expands nodes on demand.
   */
-case class DebugNodeFilter(includeInternal: Boolean,
+case class ExportNodeFilter(includeInternal: Boolean,
                            maxDepth: Int,
                            maxChildren: Int,
                            perNodeDepth: Map[Int, Int],
@@ -240,14 +240,14 @@ case class DebugNodeFilter(includeInternal: Boolean,
   def depthFor(id: Int): Int = math.max(maxDepth, perNodeDepth.getOrElse(id, 0))
 }
 
-object DebugNodeFilter {
-  def fromPrintConfig(c: DebugExpPrintConfiguration): DebugNodeFilter =
-    DebugNodeFilter(c.isPrintInternalEnabled, c.printHierarchyLevel, c.nChildrenToShow,
+object ExportNodeFilter {
+  def fromPrintConfig(c: DebugExpPrintConfiguration): ExportNodeFilter =
+    ExportNodeFilter(c.isPrintInternalEnabled, c.printHierarchyLevel, c.nChildrenToShow,
       c.nodeToHierarchyLevelMap, c.printInternalTermRepresentation)
 
   /**
     * The filter used for the failed assertion. The old implementation printed it via `DebugExp.toString`,
     * i.e. with a default print configuration and a maximal depth of 6, irrespective of the user's settings.
     */
-  val assertion: DebugNodeFilter = fromPrintConfig(new DebugExpPrintConfiguration).copy(maxDepth = 6)
+  val assertion: ExportNodeFilter = fromPrintConfig(new DebugExpPrintConfiguration).copy(maxDepth = 6)
 }

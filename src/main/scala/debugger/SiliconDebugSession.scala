@@ -434,11 +434,11 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
   }
 
   /** The children of the node with the given id; the counterpart of the CLI's "zoom" command. */
-  def expand(nodeId: Int): Either[String, Seq[DebugNode]] = {
+  def expand(nodeId: Int): Either[String, Seq[ExportNode]] = {
     obl match {
       case None => Left("There is no proof obligation to inspect.")
       case Some(o) =>
-        val filter = DebugNodeFilter.fromPrintConfig(o.printConfig)
+        val filter = ExportNodeFilter.fromPrintConfig(o.printConfig)
         // Removed assumptions are still shown, see UserChanges.removedAssumptions.
         val found = (o.assumptionsExp.toSeq ++ o.userChanges.removedAssumptions.map(_._1)).view
           .map(_.getExpWithId(nodeId, new mutable.HashSet()))

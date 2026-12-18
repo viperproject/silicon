@@ -194,7 +194,7 @@ trait DependencyAnalysisAwareDeciderProvider extends DefaultDeciderProvider { v:
         else {
           dependencyAnalyzer.registerInhaleChunk(buildChunk, perm, labelNodeOpt, analysisInfos.analysisInfos)
         }
-      // Chunk is a case class with no field of its own for this, unlike DebugExp/DebugNode's dependencySource.
+      // Chunk is a case class with no field of its own for this, unlike DebugExp/ExportNode's dependencySource.
       _chunkOrigins += (chunk -> analysisInfos.analysisInfos.getSourceInfo.toString)
       chunk
     }

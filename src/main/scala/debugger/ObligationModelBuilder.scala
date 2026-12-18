@@ -32,7 +32,7 @@ object ObligationModelBuilder {
   private val RemovedSection = 6
 
   def build(obl: ProofObligation, failureIndex: Int = 0, proverArgs: Option[String] = None): ObligationModel = {
-    val filter = DebugNodeFilter.fromPrintConfig(obl.printConfig)
+    val filter = ExportNodeFilter.fromPrintConfig(obl.printConfig)
     ObligationModel(
       failureIndex = failureIndex,
       originalError = errorInfo(obl),
@@ -61,11 +61,11 @@ object ObligationModelBuilder {
       pos = DebugSourcePos.from(obl.originalErrorReason.pos),
       memberName = obl.s.currentMember.map(_.name))
 
-  private def storeNodes(obl: ProofObligation): Seq[DebugNode] = {
+  private def storeNodes(obl: ProofObligation): Seq[ExportNode] = {
     val printTerms = obl.printConfig.printInternalTermRepresentation
     obl.s.g.values.toSeq.zipWithIndex.map { case ((variable, (term, exp)), idx) =>
       val value = if (printTerms) term.toString else exp.map(_.toString).getOrElse(term.toString)
-      DebugNode(syntheticId(StoreSection, idx), DebugNodeKind.StoreEntry, s"$variable -> $value",
+      ExportNode(syntheticId(StoreSection, idx), ExportNodeKind.StoreEntry, s"$variable -> $value",
         expString = exp.map(_.toString), termString = Some(term.toString),
         pos = DebugSourcePos.from(variable), origin = obl.userChanges.store.get(variable))
     }
@@ -74,7 +74,7 @@ object ObligationModelBuilder {
   private def heapModels(obl: ProofObligation): Seq[DebugHeapModel] = {
     var counter = 0
     // Only the current heap can have been changed by the user.
-    def chunkNodes(h: Heap, origins: Map[Chunk, String] = Map.empty, removable: Boolean = false): Seq[DebugNode] =
+    def chunkNodes(h: Heap, origins: Map[Chunk, String] = Map.empty, removable: Boolean = false): Seq[ExportNode] =
       h.values.toSeq.zipWithIndex.map { case (c, idx) =>
       counter += 1
       // The predicate instance of a predicate chunk, e.g. `list(x)`, lets a client offer to fold or unfold it.
@@ -83,7 +83,7 @@ object ObligationModelBuilder {
           bc.argsExp.map(args => s"${bc.id}(${args.mkString(", ")})")
         case _ => None
       }
-      DebugNode(syntheticId(HeapSection, counter), DebugNodeKind.Chunk, chunkString(c, obl),
+      ExportNode(syntheticId(HeapSection, counter), ExportNodeKind.Chunk, chunkString(c, obl),
         expString = predicateInstance, termString = Some(c.toString), origin = origins.get(c),
         dependencySource = obl.chunkOrigins.get(c),
         // The numbering of ProofObligation.removeChunks.
@@ -134,7 +134,7 @@ object ObligationModelBuilder {
 
   private def simplify[N <: ast.Node](n: N): N = Simplifier.simplify(n, assumeWelldefinedness = true)
 
-  private def branchConditionNodes(obl: ProofObligation): Seq[DebugNode] = {
+  private def branchConditionNodes(obl: ProofObligation): Seq[ExportNode] = {
     // Paired with their indices before filtering, which is what UserChanges.branchConditions refers to.
     val labels =
       if (obl.printConfig.printInternalTermRepresentation)
@@ -143,26 +143,26 @@ object ObligationModelBuilder {
         obl.branchConditionExps.map(bc => simplify(bc._2)).zipWithIndex
           .filter(bc => bc._1 != ast.TrueLit()()).map(bc => bc._1.toString -> bc._2)
     labels.zipWithIndex.map { case ((l, bcIdx), idx) =>
-      DebugNode(syntheticId(BranchSection, idx), DebugNodeKind.BranchCondition, l,
+      ExportNode(syntheticId(BranchSection, idx), ExportNodeKind.BranchCondition, l,
         origin = obl.userChanges.branchConditions.get(bcIdx))
     }
   }
 
-  private def axiomNodes(obl: ProofObligation): Seq[DebugNode] =
+  private def axiomNodes(obl: ProofObligation): Seq[ExportNode] =
     obl.preambleAssumptions.zipWithIndex.map { case (a, idx) =>
       val terms = a.terms.toSeq.zipWithIndex.map { case (t, tIdx) =>
-        DebugNode(syntheticId(AxiomSection, idx * 1000 + tIdx + 1), DebugNodeKind.Term, t.toString)
+        ExportNode(syntheticId(AxiomSection, idx * 1000 + tIdx + 1), ExportNodeKind.Term, t.toString)
       }
-      DebugNode(syntheticId(AxiomSection, idx), DebugNodeKind.Axiom, a.description,
+      ExportNode(syntheticId(AxiomSection, idx), ExportNodeKind.Axiom, a.description,
         childCount = terms.size, children = terms)
     }
 
-  private def declarationNodes(obl: ProofObligation): Seq[DebugNode] =
+  private def declarationNodes(obl: ProofObligation): Seq[ExportNode] =
     obl.proverEmits.zipWithIndex.map { case (d, idx) =>
-      DebugNode(syntheticId(DeclSection, idx), DebugNodeKind.Declaration, d)
+      ExportNode(syntheticId(DeclSection, idx), ExportNodeKind.Declaration, d)
     }
 
-  private def assumptionNodes(obl: ProofObligation, filter: DebugNodeFilter): Seq[DebugNode] =
+  private def assumptionNodes(obl: ProofObligation, filter: ExportNodeFilter): Seq[ExportNode] =
     obl.assumptionsExp.toSeq
       .filter(d => !d.isInternal || filter.includeInternal)
       // Assumptions that would be displayed as just `true` (see `DebugExp.isTrivial`) carry no information,
@@ -172,25 +172,25 @@ object ObligationModelBuilder {
       .flatMap(_.toNode(filter))
       .map(n => n.copy(origin = obl.userChanges.assumptions.get(n.id)))
 
-  private def removedNodes(obl: ProofObligation, filter: DebugNodeFilter): Seq[DebugNode] = {
+  private def removedNodes(obl: ProofObligation, filter: ExportNodeFilter): Seq[ExportNode] = {
     val assumptions = obl.userChanges.removedAssumptions.flatMap { case (de, command) =>
       de.toNode(filter.copy(includeInternal = true)).map(_.copy(origin = Some(command)))
     }
     val chunks = obl.userChanges.removedChunks.zipWithIndex.map { case ((c, command), idx) =>
-      DebugNode(syntheticId(RemovedSection, idx), DebugNodeKind.Chunk, chunkString(c, obl),
+      ExportNode(syntheticId(RemovedSection, idx), ExportNodeKind.Chunk, chunkString(c, obl),
         termString = Some(c.toString), origin = Some(command), dependencySource = obl.chunkOrigins.get(c))
     }
     assumptions ++ chunks
   }
 
-  private def assertionNode(obl: ProofObligation): DebugNode = {
+  private def assertionNode(obl: ProofObligation): ExportNode = {
     if (obl.eAssertion.finalExp.isDefined) {
-      obl.eAssertion.toNode(DebugNodeFilter.assertion)
-        .map(_.copy(kind = DebugNodeKind.Assertion))
-        .getOrElse(DebugNode(obl.eAssertion.id, DebugNodeKind.Literal, ""))
+      obl.eAssertion.toNode(ExportNodeFilter.assertion)
+        .map(_.copy(kind = ExportNodeKind.Assertion))
+        .getOrElse(ExportNode(obl.eAssertion.id, ExportNodeKind.Literal, ""))
     } else {
       // The old implementation printed only the description in this case, without any decoration.
-      DebugNode(obl.eAssertion.id, DebugNodeKind.Literal, obl.eAssertion.description.getOrElse(""))
+      ExportNode(obl.eAssertion.id, ExportNodeKind.Literal, obl.eAssertion.description.getOrElse(""))
     }
   }
 
