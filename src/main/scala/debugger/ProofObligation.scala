@@ -30,11 +30,11 @@ case class ProofObligation(s: State,
                            preambleAssumptions: Seq[DebugAxiom],
                            branchConditions: Seq[Term],
                            branchConditionExps: Seq[(ast.Exp, ast.Exp)],
-                           assumptionsExp: InsertionOrderedSet[DebugExp],
+                           assumptionsExp: InsertionOrderedSet[AnyDebugNode],
                            assertion: Term,
                            eAssertion: DebugExp,
                            timeout: Option[Int],
-                           printConfig: DebugExpPrintConfiguration,
+                           printConfig: DebugPrintConfiguration,
                            originalErrorReason: ErrorReason,
                            /** Absent unless the program was parsed from Viper source; see [[SiliconDebugSession]]. */
                            resolver: Option[DebugResolver],
@@ -64,15 +64,21 @@ case class ProofObligation(s: State,
     */
   def removeAssumptions(ids: Seq[Int]): ProofObligation = {
     val removed = mutable.Set.empty[Int]
-    def removeAll(de: DebugExp): Unit = if (removed.add(de.id)) de.children.foreach(removeAll)
-    val visited = mutable.HashSet.empty[DebugExp]
-    val removedFromProgram = mutable.ListBuffer.empty[DebugExp]
-    def visit(de: DebugExp, addedByUser: Boolean): Unit = if (visited.add(de)) {
-      val byUser = addedByUser || userChanges.assumptions.contains(de.id)
-      if (ids.contains(de.id)) {
-        removeAll(de)
-        if (!byUser) removedFromProgram += de
-      } else de.children.foreach(visit(_, byUser))
+    def removeAll(n: AnyDebugNode): Unit = if (removed.add(n.id)) n match {
+      case g: DebugGroupNode[_] => g.children.foreach(removeAll)
+      case _ =>
+    }
+    val visited = mutable.HashSet.empty[AnyDebugNode]
+    val removedFromProgram = mutable.ListBuffer.empty[AnyDebugNode]
+    def visit(n: AnyDebugNode, addedByUser: Boolean): Unit = if (visited.add(n)) {
+      val byUser = addedByUser || userChanges.assumptions.contains(n.id)
+      if (ids.contains(n.id)) {
+        removeAll(n)
+        if (!byUser) removedFromProgram += n
+      } else n match {
+        case g: DebugGroupNode[_] => g.children.foreach(visit(_, byUser))
+        case _ =>
+      }
     }
     assumptionsExp.foreach(visit(_, addedByUser = false))
 
@@ -84,7 +90,10 @@ case class ProofObligation(s: State,
     }
 
     val toRemove = removed.toSeq
-    val newAssumptionsExp = assumptionsExp.filter(a => !removed.contains(a.id)).map(c => c.removeChildrenById(toRemove))
+    val newAssumptionsExp = assumptionsExp.filter(a => !removed.contains(a.id)).map[AnyDebugNode] {
+      case g: DebugGroupNode[_] => g.removeChildrenById(toRemove)
+      case a: DebugAssumptionNode[_] => a
+    }
     this.copy(assumptionsExp = newAssumptionsExp, userChanges = userChanges.copy(
       assumptions = userChanges.assumptions.filter(a => !removed.contains(a._1)),
       removedAssumptions = userChanges.removedAssumptions ++ removedFromProgram.map(_ -> UserChanges.removeCommand)))
@@ -145,7 +154,7 @@ case class UserChanges(assumptions: Map[Int, String] = Map.empty,
                        chunks: Map[Chunk, String] = Map.empty,
                        store: Map[ast.AbstractLocalVar, String] = Map.empty,
                        branchConditions: Map[Int, String] = Map.empty,
-                       removedAssumptions: Seq[(DebugExp, String)] = Seq.empty,
+                       removedAssumptions: Seq[(AnyDebugNode, String)] = Seq.empty,
                        removedChunks: Seq[(Chunk, String)] = Seq.empty)
 
 object UserChanges {

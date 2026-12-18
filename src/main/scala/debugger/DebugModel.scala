@@ -227,7 +227,7 @@ object DebugCommandResult {
 /**
   * Controls how much of the assumption tree [[ObligationModelBuilder]] materializes.
   *
-  * The CLI derives this from the user's [[DebugExpPrintConfiguration]] so that the rendered text is exactly
+  * The CLI derives this from the user's [[DebugPrintConfiguration]] so that the rendered text is exactly
   * what it used to print; an IDE typically requests a shallow tree and expands nodes on demand.
   */
 case class ExportNodeFilter(includeInternal: Boolean,
@@ -241,7 +241,7 @@ case class ExportNodeFilter(includeInternal: Boolean,
 }
 
 object ExportNodeFilter {
-  def fromPrintConfig(c: DebugExpPrintConfiguration): ExportNodeFilter =
+  def fromPrintConfig(c: DebugPrintConfiguration): ExportNodeFilter =
     ExportNodeFilter(c.isPrintInternalEnabled, c.printHierarchyLevel, c.nChildrenToShow,
       c.nodeToHierarchyLevelMap, c.printInternalTermRepresentation)
 
@@ -249,5 +249,5 @@ object ExportNodeFilter {
     * The filter used for the failed assertion. The old implementation printed it via `DebugExp.toString`,
     * i.e. with a default print configuration and a maximal depth of 6, irrespective of the user's settings.
     */
-  val assertion: ExportNodeFilter = fromPrintConfig(new DebugExpPrintConfiguration).copy(maxDepth = 6)
+  val assertion: ExportNodeFilter = fromPrintConfig(new DebugPrintConfiguration).copy(maxDepth = 6)
 }

@@ -143,7 +143,8 @@ object FunctionDecl extends CondFlyweightFactory[Function, FunctionDecl, Functio
   override def actualCreate(args: Function): FunctionDecl = new FunctionDecl(args)
 }
 
-class SortWrapperDecl private[terms] (val from: Sort, val to: Sort) extends Decl with ConditionalFlyweight[(Sort, Sort), SortWrapperDecl] {
+class SortWrapperDecl private[terms] (val from: Sort, val to: Sort)
+    extends Decl with ConditionalFlyweight[(Sort, Sort), SortWrapperDecl] {
   val id: Identifier = SortWrapperId(from, to)
   override val equalityDefiningMembers: (Sort, Sort) = (from, to)
 }
@@ -152,7 +153,8 @@ object SortWrapperDecl extends CondFlyweightFactory[(Sort, Sort), SortWrapperDec
   override def actualCreate(args: (Sort, Sort)): SortWrapperDecl = new SortWrapperDecl(args._1, args._2)
 }
 
-class MacroDecl private[terms] (val id: Identifier, val args: Seq[Var], val body: Term) extends Decl with ConditionalFlyweight[(Identifier, Seq[Var], Term), MacroDecl] {
+class MacroDecl private[terms] (val id: Identifier, val args: Seq[Var], val body: Term)
+    extends Decl with ConditionalFlyweight[(Identifier, Seq[Var], Term), MacroDecl] {
   override val equalityDefiningMembers: (Identifier, Seq[Var], Term) = (id, args, body)
 }
 
@@ -236,7 +238,8 @@ class HeapDepFun private[terms] (val id: Identifier, val argSorts: Seq[Sort], va
     HeapDepFun(id, argSorts, resultSort)
 }
 
-object HeapDepFun extends CondFlyweightFactory[(Identifier, Seq[Sort], Sort), HeapDepFun, HeapDepFun] with GenericFunctionCompanion[HeapDepFun] {
+object HeapDepFun extends CondFlyweightFactory[(Identifier, Seq[Sort], Sort), HeapDepFun, HeapDepFun]
+    with GenericFunctionCompanion[HeapDepFun] {
   def apply(id: Identifier, argSorts: Seq[Sort], resultSort: Sort) = createIfNonExistent((id, argSorts, resultSort))
 
   override def actualCreate(args: (Identifier, Seq[Sort], Sort)): HeapDepFun = new HeapDepFun(args._1, args._2, args._3)
@@ -249,7 +252,8 @@ class DomainFun private[terms] (val id: Identifier, val argSorts: Seq[Sort], val
     DomainFun(id, argSorts, resultSort)
 }
 
-object DomainFun extends CondFlyweightFactory[(Identifier, Seq[Sort], Sort), DomainFun, DomainFun] with GenericFunctionCompanion[DomainFun] {
+object DomainFun extends CondFlyweightFactory[(Identifier, Seq[Sort], Sort), DomainFun, DomainFun]
+    with GenericFunctionCompanion[DomainFun] {
   def apply(id: Identifier, argSorts: Seq[Sort], resultSort: Sort) = createIfNonExistent((id, argSorts, resultSort))
 
   override def actualCreate(args: (Identifier, Seq[Sort], Sort)): DomainFun = new DomainFun(args._1, args._2, args._3)
@@ -277,7 +281,8 @@ object Macro extends CondFlyweightFactory[(Identifier, Seq[Sort], Sort), Macro, 
   override def actualCreate(args: (Identifier, Stack[Sort], Sort)): Macro = new Macro(args._1, args._2, args._3)
 }
 
-class Var private[terms] (val id: Identifier, val sort: Sort, val isWildcard: Boolean) extends Function with Application[Var] with ConditionalFlyweight[(Identifier, Sort, Boolean), Var] {
+class Var private[terms] (val id: Identifier, val sort: Sort, val isWildcard: Boolean)
+    extends Function with Application[Var] with ConditionalFlyweight[(Identifier, Sort, Boolean), Var] {
   override val equalityDefiningMembers: (Identifier, Sort, Boolean) = (id, sort, isWildcard)
   val applicable: Var = this
   val args: Seq[Term] = Seq.empty
@@ -294,9 +299,8 @@ object Var extends CondFlyweightFactory[(Identifier, Sort, Boolean), Var, Var] {
 }
 
 class App private[terms] (val applicable: Applicable, val args: Seq[Term])
-    extends Application[Applicable]
-       with ConditionalFlyweight[(Applicable, Seq[Term]), App] {
-       /*with PossibleTrigger*/
+    extends Application[Applicable] with ConditionalFlyweight[(Applicable, Seq[Term]), App] {
+    /*with PossibleTrigger*/
 
   utils.assertExpectedSorts(applicable, args)
 
@@ -518,10 +522,12 @@ trait ConditionalFlyweight[T, V] { self: AnyRef =>
   // The single value or tuple of values that define equality
   val equalityDefiningMembers: T
 
+  // Hash the values as a tuple: separate arguments combine their hashes linearly,
+  // causing different orders of snapshot projections to collide.
   override lazy val hashCode = if (Verifier.config.useFlyweight)
     System.identityHashCode(this)
   else
-    viper.silver.utility.Common.generateHashCode(equalityDefiningMembers)
+    viper.silver.utility.Common.generateHashCode((this.getClass.getName, equalityDefiningMembers))
 
   override def equals(other: Any): Boolean = {
     if (Verifier.config.useFlyweight) {
@@ -619,7 +625,8 @@ case object Unit extends SnapshotTerm with Literal {
   override lazy val toString = "_"
 }
 
-class IntLiteral private[terms] (val n: BigInt) extends ArithmeticTerm with Literal with ConditionalFlyweight[BigInt, IntLiteral] {
+class IntLiteral private[terms] (val n: BigInt)
+    extends ArithmeticTerm with Literal with ConditionalFlyweight[BigInt, IntLiteral] {
   def +(m: Int) = IntLiteral(n + m)
   def -(m: Int) = IntLiteral(n - m)
   def *(m: Int) = IntLiteral(n * m)
@@ -667,7 +674,9 @@ case object False extends BooleanLiteral {
 
 /* Quantifiers */
 
-sealed trait Quantifier
+sealed trait Quantifier {
+  def fullName: String
+}
 
 case object Forall extends Quantifier {
 
@@ -715,6 +724,8 @@ case object Forall extends Quantifier {
     Some(q.vars, q.body, q.triggers, q.name, q.isGlobal)
 
   override lazy val toString = "QA"
+
+  override def fullName: String = "forall"
 }
 
 object SimplifyingForall {
@@ -744,6 +755,8 @@ case object Exists extends Quantifier {
     Quantification(Exists, qvars.toSeq, tBody, triggers)
 
   override lazy val toString = "QE"
+
+  override def fullName: String = "exists"
 }
 
 class Quantification private[terms] (val q: Quantifier, /* TODO: Rename */
@@ -877,9 +890,8 @@ sealed abstract class ArithmeticTerm extends Term {
   val sort = sorts.Int
 }
 
-class Plus(val p0: Term, val p1: Term) extends ArithmeticTerm
-    with ConditionalFlyweightBinaryOp[Plus] {
-
+class Plus(val p0: Term, val p1: Term)
+    extends ArithmeticTerm with ConditionalFlyweightBinaryOp[Plus] {
   override val op = "+"
 }
 
@@ -896,9 +908,8 @@ object Plus extends CondFlyweightTermFactory[(Term, Term), Plus] {
   override def actualCreate(args: (Term, Term)): Plus = new Plus(args._1, args._2)
 }
 
-class Minus(val p0: Term, val p1: Term) extends ArithmeticTerm
-  with ConditionalFlyweightBinaryOp[Minus] {
-
+class Minus(val p0: Term, val p1: Term)
+    extends ArithmeticTerm with ConditionalFlyweightBinaryOp[Minus] {
   override val op = "-"
 }
 
@@ -915,9 +926,8 @@ object Minus extends CondFlyweightTermFactory[(Term, Term), Minus] {
   override def actualCreate(args: (Term, Term)): Minus = new Minus(args._1, args._2)
 }
 
-class Times(val p0: Term, val p1: Term) extends ArithmeticTerm
-    with ConditionalFlyweightBinaryOp[Times] {
-
+class Times(val p0: Term, val p1: Term)
+    extends ArithmeticTerm with ConditionalFlyweightBinaryOp[Times] {
   override val op = "*"
 }
 
@@ -993,37 +1003,26 @@ class Or private[terms] (val ts: Seq[Term]) extends BooleanTerm
   override lazy val toString = ts.mkString(" || ")
 }
 
-/* TODO: Or should be (Term, Term) => BooleanTerm, but that would require
+/* Note: Or (also And) should be Term* => BooleanTerm, but that would require
  *       a Boolean(t: Term) wrapper, because e0/e1 may just be a Var.
  *       It would be sooooo handy to be able to work with Term[Sort], but
  *       that conflicts with using extractor objects to simplify terms,
  *       since extractor objects can't be type-parametrised.
  */
 object Or extends GeneralCondFlyweightFactory[Iterable[Term], Seq[Term], Term, Or] {
-  def apply(ts: Term*) = createOr(ts)
-  def apply(ts: Iterable[Term]) = createOr(ts.toSeq)
-
-
-
-  //  def apply(e0: Term, e1: Term) = (e0, e1) match {
-  //    case (True, _) | (_, True) => True
-  //    case (False, _) => e1
-  //    case (_, False) => e0
-  //    case _ if e0 == e1 => e0
-  //    case _ => new Or(e0, e1)
-  //  }
+  def apply(ts: Term*): Term = createOr(ts)
+  def apply(ts: Iterable[Term]): Term = createOr(ts.toSeq)
 
   @inline
-  def createOr(_ts: Seq[Term]): Term = {
-    var ts = _ts.flatMap { case Or(ts1) => ts1; case other => other :: Nil}
-    ts = _ts.filterNot(_ == False)
-    ts = ts.distinct
+  def createOr(ts: Seq[Term]): Term = {
+    val flattened = ts.flatMap { case Or(ts1) => ts1; case other => other :: Nil}
+    val disjuncts = flattened.filterNot(_ == False).distinct
 
-    ts match {
+    disjuncts match {
       case Seq() => False
       case Seq(t) => t
-      case _ if ts.contains(True) => True
-      case _ => createIfNonExistent(ts)
+      case _ if disjuncts.contains(True) => True
+      case _ => createIfNonExistent(disjuncts)
     }
   }
 
@@ -1032,8 +1031,11 @@ object Or extends GeneralCondFlyweightFactory[Iterable[Term], Seq[Term], Term, O
 
 class And private[terms](val ts: Seq[Term]) extends BooleanTerm
     with ConditionalFlyweight[Seq[Term], And] {
-
   assert(ts.nonEmpty, "Expected at least one term, but found none")
+  /* Note: conjuncts are not asserted to be of sort Bool, because And is also used to group
+   * arbitrary terms into a single root for trigger search (e.g. `And(invertibles)` in
+   * QuantifiedChunkSupport.getFreshInverseFunctions). Such terms should never be sent to the prover.
+   */
 
   val equalityDefiningMembers = ts
 
@@ -1041,20 +1043,19 @@ class And private[terms](val ts: Seq[Term]) extends BooleanTerm
 }
 
 object And extends GeneralCondFlyweightFactory[Iterable[Term], Seq[Term], Term, And] {
-  def apply(ts: Term*) = createAnd(ts)
-  def apply(ts: Iterable[Term]) = createAnd(ts.toSeq)
+  def apply(ts: Term*): Term = createAnd(ts)
+  def apply(ts: Iterable[Term]): Term = createAnd(ts.toSeq)
 
   @inline
-  def createAnd(_ts: Seq[Term]): Term = {
-    var ts = _ts.flatMap { case And(ts1) => ts1; case other => other :: Nil}
-    ts = _ts.filterNot(_ == True)
-    ts = ts.distinct
+  def createAnd(ts: Seq[Term]): Term = {
+    val flattened = ts.flatMap { case And(ts1) => ts1; case other => other :: Nil }
+    val conjuncts = flattened.filterNot(_ == True).distinct
 
-    ts match {
+    conjuncts match {
       case Seq() => True
       case Seq(t) => t
-      case _ if ts.contains(False) => False
-      case _ => createIfNonExistent(ts)
+      case _ if conjuncts.contains(False) => False
+      case _ => createIfNonExistent(conjuncts)
     }
   }
 
@@ -1100,7 +1101,6 @@ object Iff extends CondFlyweightTermFactory[(Term, Term), Iff] {
 
 class Ite private[terms] (val t0: Term, val t1: Term, val t2: Term)
     extends Term with ConditionalFlyweight[(Term, Term, Term), Ite] {
-
   assert(t0.sort == sorts.Bool && t1.sort == t2.sort, /* @elidable */
          s"Ite term Ite($t0, $t1, $t2) is not well-sorted: ${t0.sort}, ${t1.sort}, ${t2.sort}")
 
@@ -1170,15 +1170,16 @@ object Equals extends ((Term, Term) => BooleanTerm) {
 }
 
 /* Represents built-in equality, e.g., '=' in SMT-LIB */
-class BuiltinEquals private[terms] (val p0: Term, val p1: Term) extends ConditionalFlyweightBinaryOp[BuiltinEquals] with Equals
+class BuiltinEquals private[terms] (val p0: Term, val p1: Term)
+    extends ConditionalFlyweightBinaryOp[BuiltinEquals] with Equals
 
 object BuiltinEquals extends CondFlyweightFactory[(Term, Term), BooleanTerm, BuiltinEquals] {
   override def apply(v0: (Term, Term)) = v0 match {
     case (v0: Var, v1: Var) if v0 == v1 => True
     case (p0: PermLiteral, p1: PermLiteral) =>
-      // NOTE: The else-case (False) is only justified because permission literals are stored in a normal form
+      // NOTE: The != case is only justified because permission literals are stored in a normal form
       // such that two literals are semantically equivalent iff they are syntactically equivalent.
-      if (p0.literal == p1.literal) True else False
+      BooleanLiteral(p0.literal == p1.literal)
     case _ => createIfNonExistent(v0)
   }
 
@@ -1186,8 +1187,8 @@ object BuiltinEquals extends CondFlyweightFactory[(Term, Term), BooleanTerm, Bui
 }
 
 /* Custom equality that (potentially) needs to be axiomatised. */
-class CustomEquals private[terms] (val p0: Term, val p1: Term) extends ConditionalFlyweightBinaryOp[CustomEquals] with Equals {
-
+class CustomEquals private[terms] (val p0: Term, val p1: Term)
+    extends ConditionalFlyweightBinaryOp[CustomEquals] with Equals {
   override val op = "==="
 }
 
@@ -1206,8 +1207,8 @@ class Less private[terms] (val p0: Term, val p1: Term) extends ComparisonTerm
 
 object Less extends /* OptimisingBinaryArithmeticOperation with */ CondFlyweightTermFactory[(Term, Term), Less] {
   override def apply(v0: (Term, Term)) = v0 match {
-    case (IntLiteral(n0), IntLiteral(n1)) => if (n0 < n1) True else False
-    case (pl0: PermLiteral, pl1: PermLiteral) => if (pl0.literal < pl1.literal) True else False
+    case (IntLiteral(n0), IntLiteral(n1)) => BooleanLiteral(n0 < n1)
+    case (pl0: PermLiteral, pl1: PermLiteral) => BooleanLiteral(pl0.literal < pl1.literal)
     case (t0, t1) if t0 == t1 => False
     case _ => createIfNonExistent(v0)
   }
@@ -1215,16 +1216,18 @@ object Less extends /* OptimisingBinaryArithmeticOperation with */ CondFlyweight
   override def actualCreate(args: (Term, Term)): Less = new Less(args._1, args._2)
 }
 
-class AtMost private[terms] (val p0: Term, val p1: Term) extends ComparisonTerm
-    with ConditionalFlyweightBinaryOp[AtMost] {
+class AtMost private[terms] (val p0: Term, val p1: Term)
+    extends ComparisonTerm with ConditionalFlyweightBinaryOp[AtMost] {
+  assert(p0.sort == p1.sort,
+         s"Expected both operands to be of the same sort, but found ${p0.sort} ($p0) and ${p1.sort} ($p1).")
 
   override val op = "<="
 }
 
 object AtMost extends /* OptimisingBinaryArithmeticOperation with */ CondFlyweightTermFactory[(Term, Term), AtMost] {
   override def apply(v0: (Term, Term)) = v0 match {
-    case (IntLiteral(n0), IntLiteral(n1)) => if (n0 <= n1) True else False
-    case (pl0: PermLiteral, pl1: PermLiteral) => if (pl0.literal <= pl1.literal) True else False
+    case (IntLiteral(n0), IntLiteral(n1)) => BooleanLiteral(n0 <= n1)
+    case (pl0: PermLiteral, pl1: PermLiteral) => BooleanLiteral(pl0.literal <= pl1.literal)
     case (t0, t1) if t0 == t1 => True
     case _ => createIfNonExistent(v0)
   }
@@ -1232,16 +1235,18 @@ object AtMost extends /* OptimisingBinaryArithmeticOperation with */ CondFlyweig
   override def actualCreate(args: (Term, Term)): AtMost = new AtMost(args._1, args._2)
 }
 
-class Greater private[terms] (val p0: Term, val p1: Term) extends ComparisonTerm
-    with ConditionalFlyweightBinaryOp[Greater] {
+class Greater private[terms] (val p0: Term, val p1: Term)
+    extends ComparisonTerm with ConditionalFlyweightBinaryOp[Greater] {
+  assert(p0.sort == p1.sort,
+         s"Expected both operands to be of the same sort, but found ${p0.sort} ($p0) and ${p1.sort} ($p1).")
 
   override val op = ">"
 }
 
 object Greater extends /* OptimisingBinaryArithmeticOperation with */ CondFlyweightTermFactory[(Term, Term), Greater] {
   override def apply(v0: (Term, Term)) = v0 match {
-    case (IntLiteral(n0), IntLiteral(n1)) => if (n0 > n1) True else False
-    case (pl0: PermLiteral, pl1: PermLiteral) => if (pl0.literal > pl1.literal) True else False
+    case (IntLiteral(n0), IntLiteral(n1)) => BooleanLiteral(n0 > n1)
+    case (pl0: PermLiteral, pl1: PermLiteral) => BooleanLiteral(pl0.literal > pl1.literal)
     case (t0, t1) if t0 == t1 => False
     case _ => createIfNonExistent(v0)
   }
@@ -1249,16 +1254,18 @@ object Greater extends /* OptimisingBinaryArithmeticOperation with */ CondFlywei
   override def actualCreate(args: (Term, Term)): Greater = new Greater(args._1, args._2)
 }
 
-class AtLeast private[terms] (val p0: Term, val p1: Term) extends ComparisonTerm
-    with ConditionalFlyweightBinaryOp[AtLeast] {
+class AtLeast private[terms] (val p0: Term, val p1: Term)
+  extends ComparisonTerm with ConditionalFlyweightBinaryOp[AtLeast] {
+  assert(p0.sort == p1.sort,
+         s"Expected both operands to be of the same sort, but found ${p0.sort} ($p0) and ${p1.sort} ($p1).")
 
   override val op = ">="
 }
 
 object AtLeast extends /* OptimisingBinaryArithmeticOperation with */ CondFlyweightTermFactory[(Term, Term), AtLeast] {
   override def apply(v0: (Term, Term)) = v0 match {
-    case (IntLiteral(n0), IntLiteral(n1)) => if (n0 >= n1) True else False
-    case (pl0: PermLiteral, pl1: PermLiteral) => if (pl0.literal >= pl1.literal) True else False
+    case (IntLiteral(n0), IntLiteral(n1)) => BooleanLiteral(n0 >= n1)
+    case (pl0: PermLiteral, pl1: PermLiteral) => BooleanLiteral(pl0.literal >= pl1.literal)
     case (t0, t1) if t0 == t1 => True
     case _ => createIfNonExistent(v0)
   }
@@ -1279,7 +1286,8 @@ sealed abstract class PermLiteral(val literal: Rational) extends Permissions
 case object NoPerm extends PermLiteral(Rational.zero) { override lazy val toString = "Z" }
 case object FullPerm extends PermLiteral(Rational.one) { override lazy val toString = "W" }
 
-class FractionPermLiteral private[terms] (r: Rational) extends PermLiteral(r) with ConditionalFlyweight[Rational, FractionPermLiteral] {
+class FractionPermLiteral private[terms] (r: Rational)
+    extends PermLiteral(r) with ConditionalFlyweight[Rational, FractionPermLiteral] {
   override val equalityDefiningMembers: Rational = r
   override lazy val toString = literal.toString
 }
@@ -1518,7 +1526,7 @@ object PermLess extends CondFlyweightTermFactory[(Term, Term), PermLess] {
   override def apply(v0: (Term, Term)): Term = {
     v0 match {
       case (t0, t1) if t0 == t1 => False
-      case (p0: PermLiteral, p1: PermLiteral) => if (p0.literal < p1.literal) True else False
+      case (p0: PermLiteral, p1: PermLiteral) => BooleanLiteral(p0.literal < p1.literal)
 
       case (t0, Ite(tCond, tIf, tElse)) =>
         /* The pattern p0 < b ? p1 : p2 arises very often in the context of quantified permissions.
@@ -1541,7 +1549,7 @@ class PermAtMost private[terms] (val p0: Term, val p1: Term) extends ComparisonT
 
 object PermAtMost extends CondFlyweightTermFactory[(Term, Term), PermAtMost] {
   override def apply(v0: (Term, Term)) = v0 match {
-    case (p0: PermLiteral, p1: PermLiteral) => if (p0.literal <= p1.literal) True else False
+    case (p0: PermLiteral, p1: PermLiteral) => BooleanLiteral(p0.literal <= p1.literal)
     case (t0, t1) if t0 == t1 => True
     case _ => createIfNonExistent(v0)
   }
@@ -1603,7 +1611,8 @@ object SeqNil extends CondFlyweightTermFactory[Sort, SeqNil] {
   override def actualCreate(args: Sort): SeqNil = new SeqNil(args)
 }
 
-class SeqSingleton private[terms] (val p: Term) extends SeqTerm /* with UnaryOp[Term] */ with ConditionalFlyweight[Term, SeqSingleton] {
+class SeqSingleton private[terms] (val p: Term)
+    extends SeqTerm /* with UnaryOp[Term] */ with ConditionalFlyweight[Term, SeqSingleton] {
   val elementsSort = p.sort
   val sort = sorts.Seq(elementsSort)
   override val equalityDefiningMembers: Term = p
@@ -1615,9 +1624,8 @@ object SeqSingleton extends CondFlyweightFactory[Term, SeqTerm, SeqSingleton] {
   override def actualCreate(args: Term): SeqSingleton = new SeqSingleton(args)
 }
 
-class SeqAppend private[terms] (val p0: Term, val p1: Term) extends SeqTerm
-    with ConditionalFlyweightBinaryOp[SeqAppend] {
-
+class SeqAppend private[terms] (val p0: Term, val p1: Term)
+    extends SeqTerm with ConditionalFlyweightBinaryOp[SeqAppend] {
   val elementsSort = p0.sort.asInstanceOf[sorts.Seq].elementsSort
   val sort = sorts.Seq(elementsSort)
 
@@ -1633,9 +1641,8 @@ object SeqAppend extends CondFlyweightTermFactory[(Term, Term), SeqAppend] {
   override def actualCreate(args: (Term, Term)): SeqAppend = new SeqAppend(args._1, args._2)
 }
 
-class SeqDrop private[terms] (val p0: Term, val p1: Term) extends SeqTerm
-    with ConditionalFlyweightBinaryOp[SeqDrop] {
-
+class SeqDrop private[terms] (val p0: Term, val p1: Term)
+    extends SeqTerm with ConditionalFlyweightBinaryOp[SeqDrop] {
   val elementsSort = p0.sort.asInstanceOf[sorts.Seq].elementsSort
   val sort = sorts.Seq(elementsSort)
 
@@ -1673,9 +1680,8 @@ object SeqTake extends CondFlyweightTermFactory[(Term, Term), SeqTake] {
   override def actualCreate(args: (Term, Term)): SeqTake = new SeqTake(args._1, args._2)
 }
 
-class SeqLength private[terms] (val p: Term) extends Term
-    with ConditionalFlyweightUnaryOp[SeqLength] {
-
+class SeqLength private[terms] (val p: Term)
+    extends Term with ConditionalFlyweightUnaryOp[SeqLength] {
   val sort = sorts.Int
   override lazy val toString = s"|$p|"
 }
@@ -1691,9 +1697,7 @@ object SeqLength extends CondFlyweightTermFactory [Term, SeqLength] {
 
 class SeqAt private[terms] (val p0: Term, val p1: Term) extends Term
     with ConditionalFlyweightBinaryOp[SeqAt] {
-
   val sort = p0.sort.asInstanceOf[sorts.Seq].elementsSort
-
   override lazy val toString = s"$p0[$p1]"
 }
 
@@ -1708,9 +1712,8 @@ object SeqAt extends CondFlyweightTermFactory[(Term, Term), SeqAt] {
   override def actualCreate(args: (Term, Term)): SeqAt = new SeqAt(args._1, args._2)
 }
 
-class SeqIn private[terms] (val p0: Term, val p1: Term) extends BooleanTerm
-    with ConditionalFlyweightBinaryOp[SeqIn] {
-
+class SeqIn private[terms] (val p0: Term, val p1: Term)
+    extends BooleanTerm with ConditionalFlyweightBinaryOp[SeqIn] {
   override lazy val toString = s"$p1 in $p0"
 }
 
@@ -1743,9 +1746,7 @@ object SeqInTrigger extends CondFlyweightTermFactory[(Term, Term), SeqInTrigger]
 }
 
 class SeqUpdate private[terms] (val t0: Term, val t1: Term, val t2: Term)
-    extends SeqTerm
-       with ConditionalFlyweight[(Term, Term, Term), SeqUpdate] {
-
+    extends SeqTerm with ConditionalFlyweight[(Term, Term, Term), SeqUpdate] {
   val sort = t0.sort.asInstanceOf[sorts.Seq]
   val elementsSort = sort.elementsSort
   val equalityDefiningMembers = (t0, t1, t2)
@@ -1782,7 +1783,8 @@ sealed trait BinarySetOp extends SetTerm {
   val sort = sorts.Set(elementsSort)
 }
 
-class EmptySet private[terms] (val elementsSort: Sort) extends ConditionalFlyweight[Sort, EmptySet] with SetTerm with Literal {
+class EmptySet private[terms] (val elementsSort: Sort)
+    extends ConditionalFlyweight[Sort, EmptySet] with SetTerm with Literal {
   val sort = sorts.Set(elementsSort)
   override lazy val toString = "Ø"
   override val equalityDefiningMembers: Sort = elementsSort
@@ -1839,7 +1841,8 @@ object SetUnion extends PreciseCondFlyweightFactory[(Term, Term), SetUnion] {
   override def actualCreate(args: (Term, Term)): SetUnion = new SetUnion(args._1, args._2)
 }
 
-class SetIntersection private[terms] (val p0: Term, val p1: Term) extends ConditionalFlyweightBinaryOp[SetIntersection] with BinarySetOp {
+class SetIntersection private[terms] (val p0: Term, val p1: Term)
+    extends ConditionalFlyweightBinaryOp[SetIntersection] with BinarySetOp {
   override val op = "∩"
 }
 
@@ -1853,8 +1856,8 @@ object SetIntersection extends PreciseCondFlyweightFactory[(Term, Term), SetInte
   override def actualCreate(args: (Term, Term)): SetIntersection = new SetIntersection(args._1, args._2)
 }
 
-class SetSubset private[terms] (val p0: Term, val p1: Term) extends BooleanTerm
-    with ConditionalFlyweightBinaryOp[SetSubset] {
+class SetSubset private[terms] (val p0: Term, val p1: Term)
+    extends BooleanTerm with ConditionalFlyweightBinaryOp[SetSubset] {
   override val op = "⊂"
 }
 
@@ -1883,7 +1886,8 @@ object SetDisjoint extends PreciseCondFlyweightFactory[(Term, Term), SetDisjoint
   override def actualCreate(args: (Term, Term)): SetDisjoint = new SetDisjoint(args._1, args._2)
 }
 
-class SetDifference private[terms] (val p0: Term, val p1: Term) extends ConditionalFlyweightBinaryOp[SetDifference] with BinarySetOp {
+class SetDifference private[terms] (val p0: Term, val p1: Term)
+    extends ConditionalFlyweightBinaryOp[SetDifference] with BinarySetOp {
   override val op = "\\"
 }
 
@@ -1897,9 +1901,8 @@ object SetDifference extends PreciseCondFlyweightFactory[(Term, Term), SetDiffer
   override def actualCreate(args: (Term, Term)): SetDifference = new SetDifference(args._1, args._2)
 }
 
-class SetIn private[terms] (val p0: Term, val p1: Term) extends BooleanTerm
-    with ConditionalFlyweightBinaryOp[SetIn] {
-
+class SetIn private[terms] (val p0: Term, val p1: Term)
+    extends BooleanTerm with ConditionalFlyweightBinaryOp[SetIn] {
   override val op = "in"
 }
 
@@ -1939,13 +1942,13 @@ sealed trait MultisetTerm extends Term {
 }
 
 sealed trait BinaryMultisetOp extends MultisetTerm {
-
   val p0: Term
   val elementsSort = p0.sort.asInstanceOf[sorts.Multiset].elementsSort
   val sort = sorts.Multiset(elementsSort)
 }
 
-class EmptyMultiset private[terms] (val elementsSort: Sort) extends MultisetTerm with Literal with ConditionalFlyweight[Sort, EmptyMultiset] {
+class EmptyMultiset private[terms] (val elementsSort: Sort)
+    extends MultisetTerm with Literal with ConditionalFlyweight[Sort, EmptyMultiset] {
   val sort = sorts.Multiset(elementsSort)
   override lazy val toString = "Ø"
   override val equalityDefiningMembers: Sort = elementsSort
@@ -1955,7 +1958,8 @@ object EmptyMultiset extends PreciseCondFlyweightFactory[Sort, EmptyMultiset] {
   override def actualCreate(args: Sort): EmptyMultiset = new EmptyMultiset(args)
 }
 
-class SingletonMultiset private[terms] (val p: Term) extends MultisetTerm /* with UnaryOp[Term] */ with ConditionalFlyweight[Term, SingletonMultiset] {
+class SingletonMultiset private[terms] (val p: Term)
+    extends MultisetTerm /* with UnaryOp[Term] */ with ConditionalFlyweight[Term, SingletonMultiset] {
   val elementsSort = p.sort
   val sort = sorts.Multiset(elementsSort)
 
@@ -1967,16 +1971,15 @@ object SingletonMultiset extends PreciseCondFlyweightFactory[Term, SingletonMult
   override def actualCreate(args: Term): SingletonMultiset = new SingletonMultiset((args))
 }
 
-class MultisetAdd private[terms] (val p0: Term, val p1: Term) extends BinaryMultisetOp
-    with ConditionalFlyweightBinaryOp[MultisetAdd] {
-
+class MultisetAdd private[terms] (val p0: Term, val p1: Term)
+    extends BinaryMultisetOp with ConditionalFlyweightBinaryOp[MultisetAdd] {
   override val op = "+"
 }
 
 object MultisetAdd extends PreciseCondFlyweightFactory[(Term, Term), MultisetAdd] {
   override def apply(v0: (Term, Term)) = {
     val (t0, t1) = v0
-    utils.assertSort(t0, "first operand", "Set", _.isInstanceOf[sorts.Multiset])
+    utils.assertSort(t0, "first operand", "Multiset", _.isInstanceOf[sorts.Multiset])
     utils.assertSort(t1, "second operand", t0.sort.asInstanceOf[sorts.Multiset].elementsSort)
 
     createIfNonExistent(v0)
@@ -1985,7 +1988,8 @@ object MultisetAdd extends PreciseCondFlyweightFactory[(Term, Term), MultisetAdd
   override def actualCreate(args: (Term, Term)): MultisetAdd = new MultisetAdd(args._1, args._2)
 }
 
-class MultisetUnion private[terms] (val p0: Term, val p1: Term) extends BinaryMultisetOp with ConditionalFlyweightBinaryOp[MultisetUnion] {
+class MultisetUnion private[terms] (val p0: Term, val p1: Term)
+    extends BinaryMultisetOp with ConditionalFlyweightBinaryOp[MultisetUnion] {
   override val op = "∪"
 }
 
@@ -1999,7 +2003,8 @@ object MultisetUnion extends PreciseCondFlyweightFactory[(Term, Term), MultisetU
   override def actualCreate(args: (Term, Term)): MultisetUnion = new MultisetUnion(args._1, args._2)
 }
 
-class MultisetIntersection private[terms] (val p0: Term, val p1: Term) extends BinaryMultisetOp with ConditionalFlyweightBinaryOp[MultisetIntersection] {
+class MultisetIntersection private[terms] (val p0: Term, val p1: Term)
+    extends BinaryMultisetOp with ConditionalFlyweightBinaryOp[MultisetIntersection] {
   override val op = "∩"
 }
 
@@ -2028,7 +2033,8 @@ object MultisetSubset extends PreciseCondFlyweightFactory[(Term, Term), Multiset
   override def actualCreate(args: (Term, Term)): MultisetSubset = new MultisetSubset(args._1, args._2)
 }
 
-class MultisetDifference private[terms] (val p0: Term, val p1: Term) extends BinaryMultisetOp with ConditionalFlyweightBinaryOp[MultisetDifference] {
+class MultisetDifference private[terms] (val p0: Term, val p1: Term)
+    extends BinaryMultisetOp with ConditionalFlyweightBinaryOp[MultisetDifference] {
   override val op = "\\"
 }
 
@@ -2044,7 +2050,6 @@ object MultisetDifference extends PreciseCondFlyweightFactory[(Term, Term), Mult
 
 class MultisetCardinality private[terms] (val p: Term) extends Term
     with ConditionalFlyweightUnaryOp[MultisetCardinality] {
-
   val sort = sorts.Int
   override lazy val toString = s"|$p|"
 }
@@ -2085,7 +2090,8 @@ sealed trait MapTerm extends Term {
   val sort: sorts.Map
 }
 
-class EmptyMap private[terms] (val keySort: Sort, val valueSort: Sort) extends MapTerm with Literal with ConditionalFlyweight[(Sort, Sort), EmptyMap] {
+class EmptyMap private[terms] (val keySort: Sort, val valueSort: Sort)
+    extends MapTerm with Literal with ConditionalFlyweight[(Sort, Sort), EmptyMap] {
   val sort = sorts.Map(keySort, valueSort)
   override lazy val toString = "Ø"
   override val equalityDefiningMembers: (Sort, Sort) = (keySort, valueSort)
@@ -2127,7 +2133,8 @@ object MapCardinality extends PreciseCondFlyweightFactory[Term, MapCardinality] 
   override def actualCreate(args: Term): MapCardinality = new MapCardinality(args)
 }
 
-class MapUpdate private[terms] (val base: Term, val key: Term, val value: Term) extends MapTerm with ConditionalFlyweight[(Term, Term, Term), MapUpdate] {
+class MapUpdate private[terms] (val base: Term, val key: Term, val value: Term)
+    extends MapTerm with ConditionalFlyweight[(Term, Term, Term), MapUpdate] {
   override val sort: sorts.Map = base.sort.asInstanceOf[sorts.Map]
   override val keySort: Sort = sort.keySort
   override val valueSort: Sort = sort.valueSort
@@ -2229,7 +2236,8 @@ object Second extends CondFlyweightTermFactory[Term, Second] {
 
 /* Quantified permissions */
 
-class Lookup(val field: String, val fvf: Term, val at: Term) extends Term with ConditionalFlyweight[(String, Term, Term), Lookup] {
+class Lookup(val field: String, val fvf: Term, val at: Term)
+    extends Term with ConditionalFlyweight[(String, Term, Term), Lookup] {
   utils.assertSort(fvf, "field value function", "FieldValueFunction", _.isInstanceOf[sorts.FieldValueFunction])
   utils.assertSort(at, "receiver", sorts.Ref)
 
@@ -2241,7 +2249,8 @@ object Lookup extends PreciseCondFlyweightFactory[(String, Term, Term), Lookup] 
   override def actualCreate(args: (String, Term, Term)): Lookup = new Lookup(args._1, args._2, args._3)
 }
 
-class PermLookup(val field: String, val pm: Term, val at: Term) extends Term with ConditionalFlyweight[(String, Term, Term), PermLookup] {
+class PermLookup(val field: String, val pm: Term, val at: Term)
+    extends Term with ConditionalFlyweight[(String, Term, Term), PermLookup] {
   utils.assertSort(pm, "field perm function", "FieldPermFunction", _.isInstanceOf[sorts.FieldPermFunction])
   utils.assertSort(at, "receiver", sorts.Ref)
 
@@ -2253,7 +2262,8 @@ object PermLookup extends PreciseCondFlyweightFactory[(String, Term, Term), Perm
   override def actualCreate(args: (String, Term, Term)): PermLookup = new PermLookup(args._1, args._2, args._3)
 }
 
-class Domain(val field: String, val fvf: Term) extends SetTerm /*with PossibleTrigger*/ with ConditionalFlyweight[(String, Term), Domain] {
+class Domain(val field: String, val fvf: Term)
+    extends SetTerm /*with PossibleTrigger*/ with ConditionalFlyweight[(String, Term), Domain] {
   utils.assertSort(fvf, "field value function", "FieldValueFunction", _.isInstanceOf[sorts.FieldValueFunction])
 
   val elementsSort = sorts.Ref
@@ -2267,7 +2277,8 @@ object Domain extends CondFlyweightTermFactory[(String, Term), Domain] {
 
 /** Marks FVFs that have a defined domain (i.e. for which some information is available about Domain(field, fvf)).
   * Only for these FVFs is it useful to trigger the extensionality axiom.  */
-class HasDomain(val field: String, val fvf: Term, val isGlobal: Boolean) extends Term with ConditionalFlyweight[(String, Term, Boolean), HasDomain] {
+class HasDomain(val field: String, val fvf: Term, val isGlobal: Boolean)
+    extends Term with ConditionalFlyweight[(String, Term, Boolean), HasDomain] {
   utils.assertSort(fvf, "field value function", "FieldValueFunction", _.isInstanceOf[sorts.FieldValueFunction])
 
   val sort = sorts.Bool
@@ -2278,7 +2289,8 @@ object HasDomain extends CondFlyweightTermFactory[(String, Term, Boolean), HasDo
   override def actualCreate(args: (String, Term, Boolean)): HasDomain = new HasDomain(args._1, args._2, args._3)
 }
 
-class FieldTrigger(val field: String, val fvf: Term, val at: Term) extends Term with ConditionalFlyweight[(String, Term, Term), FieldTrigger] {
+class FieldTrigger(val field: String, val fvf: Term, val at: Term)
+    extends Term with ConditionalFlyweight[(String, Term, Term), FieldTrigger] {
   utils.assertSort(fvf, "field value function", "FieldValueFunction", _.isInstanceOf[sorts.FieldValueFunction])
   utils.assertSort(at, "receiver", sorts.Ref)
 
@@ -2292,7 +2304,8 @@ object FieldTrigger extends PreciseCondFlyweightFactory[(String, Term, Term), Fi
 
 /* Quantified predicates */
 
-class PredicateLookup(val predname: String, val psf: Term, val args: Seq[Term]) extends Term with ConditionalFlyweight[(String, Term, Seq[Term]), PredicateLookup] {
+class PredicateLookup(val predname: String, val psf: Term, val args: Seq[Term])
+    extends Term with ConditionalFlyweight[(String, Term, Seq[Term]), PredicateLookup] {
   utils.assertSort(psf, "predicate snap function", "PredicateSnapFunction", _.isInstanceOf[sorts.PredicateSnapFunction])
 
   val sort = psf.sort.asInstanceOf[sorts.PredicateSnapFunction].codomainSort
@@ -2303,7 +2316,8 @@ object PredicateLookup extends PreciseCondFlyweightFactory[(String, Term, Seq[Te
   override def actualCreate(args: (String, Term, Seq[Term])): PredicateLookup = new PredicateLookup(args._1, args._2, args._3)
 }
 
-class PredicatePermLookup(val predname: String, val pm: Term, val args: Seq[Term]) extends Term with ConditionalFlyweight[(String, Term, Seq[Term]), PredicatePermLookup] {
+class PredicatePermLookup(val predname: String, val pm: Term, val args: Seq[Term])
+    extends Term with ConditionalFlyweight[(String, Term, Seq[Term]), PredicatePermLookup] {
   utils.assertSort(pm, "predicate perm function", "PredicatePermFunction", _.isInstanceOf[sorts.PredicatePermFunction])
 
   val sort = sorts.Perm
@@ -2314,7 +2328,8 @@ object PredicatePermLookup extends PreciseCondFlyweightFactory[(String, Term, Se
   override def actualCreate(args: (String, Term, Seq[Term])): PredicatePermLookup = new PredicatePermLookup(args._1, args._2, args._3)
 }
 
-class PredicateDomain(val predname: String, val psf: Term) extends SetTerm /*with PossibleTrigger*/ with ConditionalFlyweight[(String, Term), PredicateDomain] {
+class PredicateDomain(val predname: String, val psf: Term)
+    extends SetTerm /*with PossibleTrigger*/ with ConditionalFlyweight[(String, Term), PredicateDomain] {
   utils.assertSort(psf, "predicate snap function", "PredicateSnapFunction", _.isInstanceOf[sorts.PredicateSnapFunction])
   val elementsSort = sorts.Snap
   val sort = sorts.Set(elementsSort)
@@ -2326,7 +2341,8 @@ object PredicateDomain extends CondFlyweightTermFactory[(String, Term), Predicat
 }
 
 /** Like HasDomain, but for predicate snap functions; see comment above. */
-class HasPredicateDomain(val predname: String, val psf: Term, val isGlobal: Boolean) extends Term with ConditionalFlyweight[(String, Term, Boolean), HasPredicateDomain] {
+class HasPredicateDomain(val predname: String, val psf: Term, val isGlobal: Boolean)
+    extends Term with ConditionalFlyweight[(String, Term, Boolean), HasPredicateDomain] {
   utils.assertSort(psf, "predicate snap function", "PredicateSnapFunction", _.isInstanceOf[sorts.PredicateSnapFunction])
   val sort = sorts.Bool
   override val equalityDefiningMembers: (String, Term, Boolean) = (predname, psf, isGlobal)
@@ -2336,7 +2352,8 @@ object HasPredicateDomain extends CondFlyweightTermFactory[(String, Term, Boolea
   override def actualCreate(args: (String, Term, Boolean)): HasPredicateDomain = new HasPredicateDomain(args._1, args._2, args._3)
 }
 
-class PredicateTrigger(val predname: String, val psf: Term, val args: Seq[Term]) extends Term with ConditionalFlyweight[(String, Term, Seq[Term]), PredicateTrigger] {
+class PredicateTrigger(val predname: String, val psf: Term, val args: Seq[Term])
+    extends Term with ConditionalFlyweight[(String, Term, Seq[Term]), PredicateTrigger] {
   utils.assertSort(psf, "predicate snap function", "PredicateSnapFunction", _.isInstanceOf[sorts.PredicateSnapFunction])
 
   val sort = sorts.Bool
@@ -2428,7 +2445,8 @@ object MWSFLookup extends PreciseCondFlyweightFactory[(Term, Term), MWSFLookup] 
  * @param mwsf Term of sort [[sorts.MagicWandSnapFunction]].
  * @param snapLhs Term of sort [[sorts.Snap]] that represents the values of the wand's left-hand side.
  */
-class MagicWandToken(val mwsf: Term, val snapLhs: Term) extends BooleanTerm with ConditionalFlyweightBinaryOp[MagicWandToken] {
+class MagicWandToken(val mwsf: Term, val snapLhs: Term)
+    extends BooleanTerm with ConditionalFlyweightBinaryOp[MagicWandToken] {
   override def p0: Term = mwsf
   override def p1: Term = snapLhs
   override lazy val toString = s"MW_token($mwsf, $snapLhs)"
@@ -2447,9 +2465,10 @@ object MagicWandToken extends PreciseCondFlyweightFactory[(Term, Term), MagicWan
     new MagicWandToken(args._1, args._2)
 }
 
-class MagicWandChunkTerm(val chunk: MagicWandChunk) extends Term with ConditionalFlyweight[MagicWandChunk, MagicWandChunkTerm] {
+class MagicWandChunkTerm(val chunk: MagicWandChunk)
+    extends Term with ConditionalFlyweight[MagicWandChunk, MagicWandChunkTerm] {
   override val sort = sorts.Unit /* TODO: Does this make sense? */
-  override lazy val toString = s"wand@${chunk.id.ghostFreeWand.pos}}"
+  override lazy val toString = s"wand@${chunk.id.ghostFreeWand.pos}"
   override val equalityDefiningMembers: MagicWandChunk = chunk
 }
 
@@ -2475,7 +2494,8 @@ object HeapLookup extends CondFlyweightTermFactory[(Term, Term), HeapLookup] {
     case (PredZeroMask, _) => NoPerm
     case (HeapSingleton(r1, v, _), r2) if r1 == r2 => v
     case (HeapUpdate(_, r1, v), r2) if r1 == r2 => v
-    case (MergeSingle(_, msk, r1, v), r2) if r1 == r2 && (msk == ZeroMask || msk == PredZeroMask) => v // incomplete for anything but zeromasks, ignores info from merged heap
+    case (MergeSingle(_, msk, r1, v), r2) if r1 == r2 && (msk == ZeroMask || msk == PredZeroMask) => v
+      // incomplete for anything but zeromasks, ignores info from merged heap
     case (MaskAdd(ZeroMask, r1, v), r2) if r1 == r2 => v
     case (MaskAdd(PredZeroMask, r1, v), r2) if r1 == r2 => v
     // TODO: this seems to be (usually) bad because a) it won't trigger some things, and b) Z3 won't be able to
@@ -2488,7 +2508,8 @@ object HeapLookup extends CondFlyweightTermFactory[(Term, Term), HeapLookup] {
 }
 
 
-class HeapToSnap(val heap: Term, val mask: Term, val r: Any) extends Term with HasVarRepr with ConditionalFlyweight[(Term, Term, Any), HeapToSnap] {
+class HeapToSnap(val heap: Term, val mask: Term, val r: Any)
+    extends Term with HasVarRepr with ConditionalFlyweight[(Term, Term, Any), HeapToSnap] {
   val equalityDefiningMembers = (heap, mask, r)
 
   val sort = sorts.Snap
@@ -2499,13 +2520,12 @@ object HeapToSnap extends CondFlyweightTermFactory[(Term, Term, Any), HeapToSnap
   override def actualCreate(args: (Term, Term, Any)): HeapToSnap = new HeapToSnap(args._1, args._2, args._3)
 }
 
-class SnapToHeap(val snap: Term, val r: Any, val sort: Sort) extends Term with HasVarRepr with ConditionalFlyweight[(Term, Any, Sort), SnapToHeap] {
+class SnapToHeap(val snap: Term, val r: Any, val sort: Sort)
+    extends Term with HasVarRepr with ConditionalFlyweight[(Term, Any, Sort), SnapToHeap] {
   val equalityDefiningMembers = (snap, r, sort)
 }
 
 object SnapToHeap extends CondFlyweightTermFactory[(Term, Any, Sort), SnapToHeap] {
-
-
   override def apply(v0: (Term, Any, Sort)) = v0._1 match {
     case HeapToSnap(hp, _, r2) => {
       assert(v0._2 == r2)
@@ -2517,20 +2537,18 @@ object SnapToHeap extends CondFlyweightTermFactory[(Term, Any, Sort), SnapToHeap
   override def actualCreate(args: (Term, Any, Sort)): SnapToHeap = new SnapToHeap(args._1, args._2, args._3)
 }
 
-class HeapUpdate(val heap: Term, val at: Term, val value: Term) extends Term with HasVarRepr with ConditionalFlyweight[(Term, Term, Term), HeapUpdate] {
-
+class HeapUpdate(val heap: Term, val at: Term, val value: Term)
+    extends Term with HasVarRepr with ConditionalFlyweight[(Term, Term, Term), HeapUpdate] {
   val sort = heap.sort
   val equalityDefiningMembers = (heap, at, value)
 }
 
 object HeapUpdate extends CondFlyweightTermFactory[(Term, Term, Term), HeapUpdate] {
-
-
-
   override def actualCreate(args: (Term, Term, Term)): HeapUpdate = new HeapUpdate(args._1, args._2, args._3)
 }
 
-class MaskAdd(val mask: Term, val at: Term, val addition: Term) extends Term with HasVarRepr with ConditionalFlyweight[(Term, Term, Term), MaskAdd] {
+class MaskAdd(val mask: Term, val at: Term, val addition: Term)
+    extends Term with HasVarRepr with ConditionalFlyweight[(Term, Term, Term), MaskAdd] {
   if (mask.sort == sorts.PredMaskSort) utils.assertSort(at, "at", sorts.Snap) else utils.assertSort(at, "at", sorts.Ref)
   utils.assertSort(addition, "addition", sorts.Perm)
 
@@ -2544,14 +2562,16 @@ object MaskAdd extends CondFlyweightTermFactory[(Term, Term, Term), MaskAdd] {
   override def apply(v0: (Term, Term, Term)): Term = v0 match {
     case (mask, _, NoPerm) => mask
     case (MaskAdd(m2, at2, add2), at, addition) if at2 == at => MaskAdd(m2, at, PermPlus(addition, add2))
-    case (MaskAdd(MaskAdd(m1, at1, add1), at2, add2), at, PermNegation(sub)) if at == at1 => MaskAdd(MaskAdd(m1, at1, PermMinus(add1, sub)), at2, add2)
+    case (MaskAdd(MaskAdd(m1, at1, add1), at2, add2), at, PermNegation(sub)) if at == at1 =>
+      MaskAdd(MaskAdd(m1, at1, PermMinus(add1, sub)), at2, add2)
     case _ => createIfNonExistent(v0)
   }
 
   override def actualCreate(args: (Term, Term, Term)): MaskAdd = new MaskAdd(args._1, args._2, args._3)
 }
 
-class HeapSingleton(val at: Term, val value: Term, val sort: Sort) extends Term with ConditionalFlyweight[(Term, Term, Sort), HeapSingleton] {
+class HeapSingleton(val at: Term, val value: Term, val sort: Sort)
+    extends Term with ConditionalFlyweight[(Term, Term, Sort), HeapSingleton] {
   val equalityDefiningMembers = (at, value, sort)
 }
 
@@ -2563,10 +2583,9 @@ object HeapSingleton extends CondFlyweightTermFactory[(Term, Term, Sort), HeapSi
   override def actualCreate(args: (Term, Term, Sort)): HeapSingleton = new HeapSingleton(args._1, args._2, args._3)
 }
 
-class IdenticalOnKnownLocations(val oldHeap: Term, val newHeap: Term, val mask: Term) extends Term with ConditionalFlyweight[(Term, Term, Term), IdenticalOnKnownLocations] {
-
+class IdenticalOnKnownLocations(val oldHeap: Term, val newHeap: Term, val mask: Term)
+    extends Term with ConditionalFlyweight[(Term, Term, Term), IdenticalOnKnownLocations] {
   val equalityDefiningMembers = (oldHeap, newHeap, mask)
-
   val sort = sorts.Bool
 }
 
@@ -2577,7 +2596,8 @@ object IdenticalOnKnownLocations extends CondFlyweightTermFactory[(Term, Term, T
     case _ => createIfNonExistent(v0)
   }
 
-  override def actualCreate(args: (Term, Term, Term)): IdenticalOnKnownLocations = new IdenticalOnKnownLocations(args._1, args._2, args._3)
+  override def actualCreate(args: (Term, Term, Term)): IdenticalOnKnownLocations =
+    new IdenticalOnKnownLocations(args._1, args._2, args._3)
 }
 
 
@@ -2598,10 +2618,9 @@ object GoodMask extends CondFlyweightTermFactory[Term, GoodMask] {
   override def actualCreate(args: Term): GoodMask = new GoodMask(args)
 }
 
-class GoodFieldMask(val mask: Term, upperBound: Boolean) extends Term with ConditionalFlyweight[(Term, Boolean), GoodFieldMask] {
-
+class GoodFieldMask(val mask: Term, upperBound: Boolean)
+    extends Term with ConditionalFlyweight[(Term, Boolean), GoodFieldMask] {
   val equalityDefiningMembers = (mask, upperBound)
-
   val sort = sorts.Bool
 }
 
@@ -2616,7 +2635,8 @@ object GoodFieldMask extends CondFlyweightTermFactory[(Term, Boolean), GoodField
 }
 
 /** Maps resources to their consumed mask/permission terms (consume context). */
-class MaskMapTerm(val masks: immutable.ListMap[Any, Term]) extends Term with ConditionalFlyweight[immutable.ListMap[Any, Term], MaskMapTerm] {
+class MaskMapTerm(val masks: immutable.ListMap[Any, Term])
+    extends Term with ConditionalFlyweight[immutable.ListMap[Any, Term], MaskMapTerm] {
   val equalityDefiningMembers = masks
   val sort = sorts.Snap
 }
@@ -2626,7 +2646,8 @@ object MaskMapTerm extends PreciseCondFlyweightFactory[immutable.ListMap[Any, Te
 }
 
 /** Maps resources to their heap value terms (produce context). */
-class HeapMapTerm(val heaps: immutable.ListMap[Any, Term]) extends Term with ConditionalFlyweight[immutable.ListMap[Any, Term], HeapMapTerm] {
+class HeapMapTerm(val heaps: immutable.ListMap[Any, Term])
+    extends Term with ConditionalFlyweight[immutable.ListMap[Any, Term], HeapMapTerm] {
   val equalityDefiningMembers = heaps
   val sort = sorts.Snap
 }
@@ -2635,7 +2656,8 @@ object HeapMapTerm extends PreciseCondFlyweightFactory[immutable.ListMap[Any, Te
   override def actualCreate(args: immutable.ListMap[Any, Term]): HeapMapTerm = new HeapMapTerm(args)
 }
 
-class MergeSingle(val heap: Term, val mask: Term, val location: Term, val value: Term) extends Term with HasVarRepr with ConditionalFlyweight[(Term, Term, Term, Term), MergeSingle] {
+class MergeSingle(val heap: Term, val mask: Term, val location: Term, val value: Term)
+    extends Term with HasVarRepr with ConditionalFlyweight[(Term, Term, Term, Term), MergeSingle] {
   val equalityDefiningMembers = (heap, mask, location, value)
   val sort = heap.sort
 }
@@ -2658,10 +2680,12 @@ object MergeSingle extends CondFlyweightTermFactory[(Term, Term, Term, Term), Me
     }
   }
 
-  override def actualCreate(args: (Term, Term, Term, Term)): MergeSingle = new MergeSingle(args._1, args._2, args._3, args._4)
+  override def actualCreate(args: (Term, Term, Term, Term)): MergeSingle =
+    new MergeSingle(args._1, args._2, args._3, args._4)
 }
 
-class MergeHeaps(val h1: Term, val m1: Term, val h2: Term, val m2: Term) extends Term with HasVarRepr with ConditionalFlyweight[(Term, Term, Term, Term), MergeHeaps] {
+class MergeHeaps(val h1: Term, val m1: Term, val h2: Term, val m2: Term)
+    extends Term with HasVarRepr with ConditionalFlyweight[(Term, Term, Term, Term), MergeHeaps] {
   val equalityDefiningMembers = (h1, m1, h2, m2)
   val sort = h1.sort
 }
@@ -2683,7 +2707,8 @@ object MergeHeaps extends CondFlyweightTermFactory[(Term, Term, Term, Term), Mer
   override def actualCreate(args: (Term, Term, Term, Term)): MergeHeaps = new MergeHeaps(args._1, args._2, args._3, args._4)
 }
 
-class HeapsOverlap(val h1: Term, val m1: Term, val h2: Term, val m2: Term) extends Term with ConditionalFlyweight[(Term, Term, Term, Term), HeapsOverlap] {
+class HeapsOverlap(val h1: Term, val m1: Term, val h2: Term, val m2: Term)
+    extends Term with ConditionalFlyweight[(Term, Term, Term, Term), HeapsOverlap] {
   val equalityDefiningMembers = (h1, m1, h2, m2)
   val sort = h1.sort
 }
@@ -2701,7 +2726,8 @@ object HeapsOverlap extends CondFlyweightTermFactory[(Term, Term, Term, Term), H
     }
   }
 
-  override def actualCreate(args: (Term, Term, Term, Term)): HeapsOverlap = new HeapsOverlap(args._1, args._2, args._3, args._4)
+  override def actualCreate(args: (Term, Term, Term, Term)): HeapsOverlap =
+    new HeapsOverlap(args._1, args._2, args._3, args._4)
 }
 
 class MaskEq(val m1: Term, val m2: Term) extends Term with ConditionalFlyweight[(Term, Term), MaskEq] {
@@ -2858,20 +2884,8 @@ object ResourcePermissionLookup {
   }
 }
 
-/* TODO: remove
-case class PsfAfterRelation(predname: String, psf2: Term, psf1: Term) extends BooleanTerm {
-  utils.assertSameSorts[sorts.PredicateSnapFunction](psf2, psf1)
-}
-
-object PsfTop extends (String => Identifier) {
-  def apply(predicateName: String): Identifier = Identifier(s"$$psfTOP_$predicateName")
-}*/
 
 /* Sort wrappers */
-
-/* Note: Sort wrappers should probably not be used as (outermost) triggers
- * because they are optimised away if wrappee `t` already has sort `to`.
- */
 
 /* Note: Sort wrappers should probably not be used as (outermost) triggers
  * because they are optimised away if wrapped `t` already has sort `to`.
@@ -2884,7 +2898,7 @@ class SortWrapper(val t: Term, val to: Sort)
          s"Unexpected sort wrapping of $t from ${t.sort} to $to")
 
   val equalityDefiningMembers = (t, to)
-//  override lazy val toString = s"SortWrapper($t, $to)"
+
   override lazy val toString = t.toString
   override val sort = to
 }
@@ -2961,7 +2975,7 @@ object perms {
     ast.GeCmp(e, ast.NoPerm()())(pos, info, errT)
 
   def IsPositive(p: Term): Term = p match {
-    case p: PermLiteral => if (p.literal > Rational.zero) True else False
+    case p: PermLiteral => BooleanLiteral(p.literal > Rational.zero)
     case _ => PermLess(NoPerm, p)
   }
 
@@ -2969,7 +2983,7 @@ object perms {
     ast.GtCmp(e, ast.NoPerm()())(pos, info, errT)
 
   def IsNonPositive(p: Term): Term = p match {
-    case p: PermLiteral => if (p.literal <= Rational.zero) True else False
+    case p: PermLiteral => BooleanLiteral(p.literal <= Rational.zero)
     case _ => Or(p === NoPerm, PermLess(p, NoPerm))
   }
 
@@ -3053,5 +3067,5 @@ object implicits {
   import scala.language.implicitConversions
 
   implicit def intToTerm(i: Int): IntLiteral = IntLiteral(i)
-  implicit def boolToTerm(b: Boolean): BooleanLiteral = if (b) True else False
+  implicit def boolToTerm(b: Boolean): BooleanLiteral = BooleanLiteral(b)
 }

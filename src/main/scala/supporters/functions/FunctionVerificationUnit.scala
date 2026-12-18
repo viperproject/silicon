@@ -2,35 +2,36 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// Copyright (c) 2011-2019 ETH Zurich.
+// Copyright (c) 2011-2026 ETH Zurich.
 
 package viper.silicon.supporters.functions
 
-import com.typesafe.scalalogging.Logger
-import viper.silicon.debugger.DebugExp
 import viper.silver.ast
 import viper.silver.ast._
 import viper.silver.ast.utility.Functions
 import viper.silver.components.StatefulComponent
 import viper.silver.dependencyAnalysis._
+import viper.silver.parser.PType
 import viper.silver.verifier.errors.{ContractNotWellformed, FunctionNotWellformed, PostconditionViolated}
-import viper.silicon.{Map, Stack, toMap}
-import viper.silicon.interfaces.decider.ProverLike
-import viper.silicon.interfaces._
-import viper.silicon.state._
-import viper.silicon.state.State.OldHeaps
-import viper.silicon.state.terms._
-import viper.silicon.state.terms.predef.`?s`
+
 import viper.silicon.common.collections.immutable.InsertionOrderedSet
+import viper.silicon.debugger.{AnyDebugNode, DebugExp, DebugGroup}
 import viper.silicon.decider.Decider
 import viper.silicon.dependencyAnalysis._
+import viper.silicon.interfaces._
+import viper.silicon.interfaces.decider.ProverLike
 import viper.silicon.rules.{consumer, evaluator, executionFlowController, producer}
+import viper.silicon.state.State.OldHeaps
+import viper.silicon.state._
+import viper.silicon.state.terms._
+import viper.silicon.state.terms.predef.`?s`
 import viper.silicon.supporters.{AnnotationSupporter, PredicateData}
 import viper.silicon.utils.ast.{BigAnd, simplifyVariableName}
-import viper.silicon.verifier.{Verifier, VerifierComponent}
 import viper.silicon.utils.{freshSnap, toSf}
-import viper.silver.parser.PType
+import viper.silicon.verifier.{Verifier, VerifierComponent}
+import viper.silicon.{Map, Stack, toMap}
 
+import com.typesafe.scalalogging.Logger
 import scala.annotation.unused
 
 trait FunctionVerificationUnit[SO, SY, AX]
@@ -42,7 +43,7 @@ trait DefaultFunctionVerificationUnitProvider extends VerifierComponent { v: Ver
   def symbolConverter: SymbolConverter
 
   private case class Phase1Data(sPre: State, bcsPre: Stack[(Term, Option[Int])], bcsPreExp: Stack[(ast.Exp, Option[ast.Exp])],
-      pcsPre: Seq[(Term, Option[Int])], pcsPreExp: Option[InsertionOrderedSet[DebugExp]])
+      pcsPre: Seq[(Term, Option[Int])], pcsPreExp: Option[InsertionOrderedSet[AnyDebugNode]])
 
   def functionsSupporter: FunctionsSupporter = DefaultFunctionsSupporter
 
@@ -53,8 +54,8 @@ trait DefaultFunctionVerificationUnitProvider extends VerifierComponent { v: Ver
          with StatefulComponent {
 
     import consumer.{debugOn => _, _}
-    import producer.{debugOn => _, _}
     import evaluator._
+    import producer.{debugOn => _, _}
 
     @unused private var program: ast.Program = _
     /*private*/ var functionData: Map[String, FunctionData] = Map.empty
@@ -239,7 +240,7 @@ trait DefaultFunctionVerificationUnitProvider extends VerifierComponent { v: Ver
       }
       val g = Store(argsStore + (function.result -> (data.formalResult, data.valFormalResultExp)))
       val s = sInit.copy(g = g, h = v.heapSupporter.getEmptyHeap(sInit.program, v, mayDefineNewVars = false), oldHeaps = OldHeaps())
-      val s0 = if (debugOn) v.startKeyHeap(s, "nil", InhalePre) else s
+      val s0 = if (debugOn) v.startKeyHeap(s, DummyLabel, InhalePre) else s
 
       val analysisInfosPrecondition = v.decider.defaultAnalysisInfos.withJoinInfo(EvalStackDependencyAnalysisJoin(JoinType.Sink, EdgeType.Up))
       val analysisInfosPostcondition = v.decider.defaultAnalysisInfos.withJoinInfo(EvalStackDependencyAnalysisJoin(JoinType.Source, EdgeType.Down))
@@ -293,20 +294,20 @@ trait DefaultFunctionVerificationUnitProvider extends VerifierComponent { v: Ver
             decider.setCurrentBranchCondition(labelledBcsPre,
               (BigAnd(bcsPreExp.map(_._1)), Option.when(debugOn)(BigAnd(bcsPreExp.map(_._2.get)))), precondAnalysisSourceInfos)
             val labelledPcsPre = pcsPre map { case (t, nodeId) => v.decider.analysisHooks.withLabel(t, nodeId) }
-            decider.assume(labelledPcsPre, Option.when(debugOn)(DebugExp.createInstance(s"precondition of ${function.name}", pcsPreExp.get)),
+            decider.assume(labelledPcsPre, Option.when(debugOn)(DebugGroup(s"precondition of ${function.name}", pcsPreExp.get)),
               enforceAssumption = false, precondAnalysisSourceInfos)
             v.decider.prover.saturate(Verifier.config.proverSaturationTimeouts.afterContract)
-            val s1a = if (debugOn) v.startKeyHeap(s1, "nil", EvalExp(body)) else s1
+            val s1a = if (debugOn) v.startKeyHeap(s1, DummyLabel, EvalExp(body)) else s1
             eval(s1a, body, FunctionNotWellformed(function), v, analysisInfosBody)((s2, tBody, bodyNew, _) => {
               val debugExp = if (debugOn) {
                 val e = ast.EqCmp(ast.Result(function.typ)(), body)(function.pos, function.info, function.errT)
                 val eNew = ast.EqCmp(ast.Result(function.typ)(), bodyNew.get)(function.pos, function.info, function.errT)
-                Some(DebugExp.createInstance(e, eNew))
+                Some(DebugExp.awaitTerm(e, eNew))
               } else { None }
               decider.assume(BuiltinEquals(data.formalResult, tBody), debugExp, analysisInfosBody)
               val s2a = if (debugOn) {
                 val tmp = v.finishKeyHeap(s2)
-                v.startKeyHeap(tmp, v.getDebugHeapLabel(tmp).getOrElse("missingFunctionHeap"), ExhalePost)
+                v.startKeyHeap(tmp, v.getDebugHeapLabel(tmp).getOrElse(MissingLabel), ExhalePost)
               } else s2
               consumes(s2a, posts, false, postconditionViolated, v, analysisInfosPostcondition)((s3, _, _) => {
                 recorders :+= s3.functionRecorder

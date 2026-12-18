@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// Copyright (c) 2011-2019 ETH Zurich.
+// Copyright (c) 2011-2026 ETH Zurich.
 
 package viper.silicon.rules
 
@@ -256,7 +256,7 @@ object producer extends ProductionRules {
               }),
               (s2, v2) => {
                 v2.snapshotSupporter.emptySnapshotConstraint(sf(sorts.Snap, v2)).foreach(c =>
-                  v2.decider.assume(c, Option.when(debugOn)(DebugExp.createInstance("Empty snapshot", true)), analysisInfos))
+                  v2.decider.assume(c, Option.when(debugOn)(DebugExp.awaitTerm("Empty snapshot", isInternal = true)), analysisInfos))
                 /* TODO: Avoid creating a fresh var (by invoking) `sf` that is not used
                  * otherwise. In order words, only make this assumption if `sf` has
                  * already been used, e.g. in a snapshot equality such as `s0 == (s1, s2)`.
@@ -288,7 +288,7 @@ object producer extends ProductionRules {
             }),
             (s2, v2) => {
                 v2.snapshotSupporter.emptySnapshotConstraint(sf(sorts.Snap, v2)).foreach(c =>
-                  v2.decider.assume(c, Option.when(debugOn)(DebugExp.createInstance("Empty snapshot", isInternal_ = true)), analysisInfos))
+                  v2.decider.assume(c, Option.when(debugOn)(DebugExp.awaitTerm("Empty snapshot", isInternal = true)), analysisInfos))
                   /* TODO: Avoid creating a fresh var (by invoking) `sf` that is not used
                    * otherwise. In order words, only make this assumption if `sf` has
                    * already been used, e.g. in a snapshot equality such as `s0 == (s1, s2)`.
@@ -402,9 +402,9 @@ object producer extends ProductionRules {
       /* Any regular expressions, i.e. boolean and arithmetic. */
       case _ =>
         v.snapshotSupporter.emptySnapshotConstraint(sf(sorts.Snap, v)).foreach(c =>
-          v.decider.assume(c, Option.when(debugOn)(DebugExp.createInstance("Empty snapshot", true)), analysisInfos)) /* TODO: See comment for case ast.Implies above */
+          v.decider.assume(c, Option.when(debugOn)(DebugExp.awaitTerm("Empty snapshot", isInternal = true)), analysisInfos)) /* TODO: See comment for case ast.Implies above */
         eval(s, a, pve, v, analysisInfos)((s1, t, aNew, v1) => {
-          v1.decider.assume(t, Option.when(debugOn)(a), aNew, analysisInfos)
+          v1.decider.assume(t, Option.when(debugOn)(DebugExp.awaitTerm(a, aNew.get)), analysisInfos)
           Q(s1, v1)})
     }
 

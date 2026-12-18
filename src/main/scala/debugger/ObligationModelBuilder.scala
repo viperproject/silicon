@@ -93,26 +93,26 @@ object ObligationModelBuilder {
     def branchCondDetails(bcs: Seq[(ast.Exp, Term)]): Seq[String] =
       if (bcs.isEmpty) Seq.empty else Seq("New branch conditions: " + bcs.map(_._1.toString).mkString(", "))
 
-    def intermediateHeapModel(label: String, r: IntermediateHeapRecord): DebugHeapModel =
-      DebugHeapModel(s"Intermediate heap $label", label, chunkNodes(r.heap),
+    def intermediateHeapModel(label: HeapLabel, r: IntermediateHeapRecord): DebugHeapModel =
+      DebugHeapModel(s"Intermediate heap ${label.label}", label.label, chunkNodes(r.heap),
         details = r.intermediateCause.map(c => s"Cause: ${causeToString(c)}").toSeq ++ branchCondDetails(r.newBranchConds))
 
-    def debugHeapModel(label: String, r: HeapRecord): DebugHeapModel =
-      DebugHeapModel(s"Heap $label", label, chunkNodes(r.heap),
-        details = Seq(s"Parent: ${r.parentLabel}", s"Cause: ${causeToString(r.cause)}") ++ branchCondDetails(r.branchConds),
+    def debugHeapModel(label: HeapLabel, r: HeapRecord): DebugHeapModel =
+      DebugHeapModel(s"Heap ${label.label}", label.label, chunkNodes(r.heap),
+        details = Seq(s"Parent: ${r.parentLabel.label}", s"Cause: ${causeToString(r.cause)}") ++ branchCondDetails(r.branchConds),
         intermediateHeaps = r.intermediateHeaps.toSeq.map { case (l, ir) => intermediateHeapModel(l, ir) })
 
     def temporaryHeapModel(tempRecord: Option[TemporaryRecord]): Option[DebugHeapModel] =
       tempRecord.map { case (label, cause, _, heaps) =>
         DebugHeapModel("Current intermediate heaps", "temporary", Seq.empty,
-          details = Seq(s"Parent: $label", s"Cause: ${causeToString(cause)}"),
+          details = Seq(s"Parent: ${label.label}", s"Cause: ${causeToString(cause)}"),
           intermediateHeaps = heaps.toSeq.map { case (l, ir) => intermediateHeapModel(l, ir) },
           showChunks = false)
       }
 
     val current = chunkNodes(obl.s.h, obl.userChanges.chunks, removable = true)
     if (obl.printConfig.printOldHeaps) {
-      val currLabel = obl.v.getDebugHeapLabel(obl.s).map(" (" + _ + ")").getOrElse("")
+      val currLabel = obl.v.getDebugHeapLabel(obl.s).map(" (" + _.label + ")").getOrElse("")
       (DebugHeapModel(s"Current Heap$currLabel", "current", current) +:
         obl.s.debugOldHeaps.toSeq.map { case (label, r) => debugHeapModel(label, r) }) ++
         temporaryHeapModel(obl.s.temporaryHeapRecord)

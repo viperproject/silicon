@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// Copyright (c) 2011-2025 ETH Zurich.
+// Copyright (c) 2011-2026 ETH Zurich.
 
 package viper.silicon.debugger
 
@@ -70,10 +70,10 @@ object QuantifiedAssumption {
     * which then becomes a guard of the quantifier. Under a quantifier, it may refer to the quantifier's variables, so
     * it cannot be used on its own.
     */
-  def find(assumptions: InsertionOrderedSet[DebugExp], id: Int): Either[String, QuantifiedAssumption] = {
-    val visited = mutable.HashSet.empty[DebugExp]
+  def find(assumptions: InsertionOrderedSet[AnyDebugNode], id: Int): Either[String, QuantifiedAssumption] = {
+    val visited = mutable.HashSet.empty[AnyDebugNode]
 
-    def search(de: DebugExp, guards: Seq[(Term, Option[ast.Exp])], enclosingQuantifier: Option[Int])
+    def search(de: AnyDebugNode, guards: Seq[(Term, Option[ast.Exp])], enclosingQuantifier: Option[Int])
               : Option[Either[String, QuantifiedAssumption]] = {
       if (!visited.add(de)) None
       else if (de.id == id) Some(enclosingQuantifier match {
@@ -87,11 +87,14 @@ object QuantifiedAssumption {
       })
       else {
         val (innerGuards, innerQuantifier) = de match {
-          case i: ImplicationDebugExp if i.term.isDefined => (guards :+ (i.term.get -> i.finalExp), enclosingQuantifier)
-          case q: QuantifiedDebugExp => (guards, enclosingQuantifier.orElse(Some(q.id)))
+          case i: DebugImplication => (guards :+ (i.condTerm -> i.finalExp.orElse(i.originalExp)), enclosingQuantifier)
+          case q: DebugQuantifier => (guards, enclosingQuantifier.orElse(Some(q.id)))
           case _ => (guards, enclosingQuantifier)
         }
-        de.children.iterator.map(search(_, innerGuards, innerQuantifier)).collectFirst { case Some(r) => r }
+        de match {
+          case g: DebugGroupNode[_] => g.children.iterator.map(search(_, innerGuards, innerQuantifier)).collectFirst { case Some(r) => r }
+          case _ => None
+        }
       }
     }
 
@@ -100,24 +103,22 @@ object QuantifiedAssumption {
   }
 
   /** The quantifier of `de`, if it is a quantified assumption; like `of(de).map(_.quantifier)`, but cheaper. */
-  def quantifierOf(de: DebugExp): Option[Quantifier] = de match {
-    case q: QuantifiedDebugExp => quantifierNamed(q.quantifier).filter(_ => q.tQvars.nonEmpty)
+  def quantifierOf(de: AnyDebugNode): Option[Quantifier] = de match {
+    case q: DebugQuantifier => Some(q.quantifier).filter(_ => q.tQvars.nonEmpty)
     case _ => of(de).map(_.quantifier)
   }
 
   /** The quantified assumption `de` is, if it is one, irrespective of where it is nested. */
-  def of(de: DebugExp): Option[QuantifiedAssumption] = de match {
-    case q: QuantifiedDebugExp if q.tQvars.nonEmpty && quantifierNamed(q.quantifier).isDefined =>
+  def of(de: AnyDebugNode): Option[QuantifiedAssumption] = de match {
+    case q: DebugQuantifier if q.tQvars.nonEmpty =>
       val eVars = q.qvars.collect { case v: ast.AbstractLocalVar => ast.LocalVarDecl(v.name, v.typ)() }
-      val body = And(q.children.toSeq.flatMap(_.getAllTerms(mutable.HashSet.empty)))
-      Some(QuantifiedAssumption(quantifierNamed(q.quantifier).get, Seq.empty, Some(Seq.empty), q.tQvars,
+      val body = And(DebugGroupNode.termsOf(q.children).toSeq)
+      Some(QuantifiedAssumption(q.quantifier, Seq.empty, Some(Seq.empty), q.tQvars,
         Option.when(eVars.size == q.qvars.size)(eVars), body, None, q.tTriggers))
-    case _: QuantifiedDebugExp | _: ImplicationDebugExp => None
-    case _ => de.term.flatMap(ofTerm(_, de.finalExp))
+    case _: DebugQuantifier | _: DebugImplication => None
+    case a: DebugAssumptionNode[_] => ofTerm(a.term, a.finalExp)
+    case _ => None
   }
-
-  /** `QuantifiedDebugExp.quantifier` is the name of a [[Quantifier]]. */
-  private def quantifierNamed(name: String): Option[Quantifier] = Seq(Forall, Exists).find(_.toString == name)
 
   private def ofTerm(t: Term, e: Option[ast.Exp]): Option[QuantifiedAssumption] = t match {
     case q: Quantification if q.q == Forall || q.q == Exists =>

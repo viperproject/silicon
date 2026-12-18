@@ -206,7 +206,7 @@ class SiliconDebuggerCli(session: SiliconDebugSession,
   }
 
   private def changePrintConfiguration(): Unit = {
-    val current = session.currentObligation.map(_.printConfig).getOrElse(new DebugExpPrintConfiguration().toModel)
+    val current = session.currentObligation.map(_.printConfig).getOrElse(new DebugPrintConfiguration().toModel)
     out(s"Current configuration:\n${renderPrintConfig(current)}")
 
     def readBool(name: String, old: Boolean): Boolean = {

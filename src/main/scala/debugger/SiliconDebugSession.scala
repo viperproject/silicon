@@ -162,7 +162,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
         case Some(ctx) =>
           val newObl = ProofObligation(ctx.state.get, ctx.verifier.get, ctx.proverDecls, ctx.preambleAssumptions,
             ctx.branchConditions, ctx.branchConditionExps, ctx.assumptions, ctx.failedAssertion,
-            ctx.failedAssertionExp, None, new DebugExpPrintConfiguration, currResult.message.reason,
+            ctx.failedAssertionExp, None, new DebugPrintConfiguration, currResult.message.reason,
             newDebugResolver(), newDebugTranslator(), analysisLabels = ctx.analysisLabels, chunkOrigins = ctx.chunkOrigins)
           currentIndex = Some(idx)
           // The verification already computed a counterexample for this failure; show it right away.
@@ -193,7 +193,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     */
   def openPausedState(s: State, v: Verifier, stmt: ast.Stmt): DebugCommandResult =
     openPaused(s, v, PausedAtStatement(stmt), stmt,
-      DebugExp.createInstance(SiliconDebugSession.noAssertionDescription))
+      DebugExp(Some(SiliconDebugSession.noAssertionDescription), isInternal = false, True, None, None))
 
   /**
     * Like [[openPausedState]], but for a verification that is paused before checking `assertion`, a conjunct of the
@@ -202,14 +202,15 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     * verification is about to.
     */
   def openPausedCheck(s: State, v: Verifier, assertion: ast.Exp, description: String): DebugCommandResult =
-    openPaused(s, v, PausedAtCheck(assertion, description), assertion, DebugExp.createInstance(assertion, assertion))
+    openPaused(s, v, PausedAtCheck(assertion, description), assertion,
+      DebugExp(None, isInternal = false, True, Some(assertion), Some(assertion)))
 
   private def openPaused(s: State, v: Verifier, reason: PausedReason, scope: ast.Infoed,
                          eAssertion: DebugExp): DebugCommandResult = guarded { msgs =>
     val pcs = v.decider.pcs
     val newObl = ProofObligation(s, v, v.decider.prover.getAllEmits(), v.decider.prover.preambleAssumptions,
       pcs.branchConditions, pcs.branchConditionExps.map(bce => bce._1 -> bce._2.get), pcs.assumptionExps,
-      True, eAssertion, None, new DebugExpPrintConfiguration, reason, newDebugResolver(), newDebugTranslator(),
+      True, eAssertion, None, new DebugPrintConfiguration, reason, newDebugResolver(), newDebugTranslator(),
       analysisLabels = pcs.analysisLabels.toSeq, chunkOrigins = v.decider.chunkOrigins)
     currentIndex = None
     counterexample = None
@@ -441,14 +442,15 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
         val filter = ExportNodeFilter.fromPrintConfig(o.printConfig)
         // Removed assumptions are still shown, see UserChanges.removedAssumptions.
         val found = (o.assumptionsExp.toSeq ++ o.userChanges.removedAssumptions.map(_._1)).view
-          .map(_.getExpWithId(nodeId, new mutable.HashSet()))
+          .map(_.getNodeWithId(nodeId, mutable.HashSet.empty))
           .collectFirst { case Some(de) => de }
         found match {
           case None => Left("Assumption not found")
-          case Some(de) =>
-            Right(de.children.toSeq
+          case Some(g: DebugGroupNode[_]) =>
+            Right(g.children.toSeq
               .filter(d => !d.isInternal || filter.includeInternal)
               .flatMap(_.toNode(filter)))
+          case Some(_) => Right(Seq.empty)
         }
     }
   }
@@ -604,9 +606,9 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
           case None =>
             val (s1, ts, pcs) = outcomes.head
             val bindings = forall.varNames.zip(args).map { case (x, e) => s"$x := $e" }.mkString(", ")
-            val instance = DebugExp.createInstantiationInstance(id, s"instance of [$id] with $bindings",
+            val instance = InstantiationDebugExp(id, s"instance of [$id] with $bindings",
               forall.instantiateExp(args), forall.instantiate(ts))
-            v.asInstanceOf[WorkerVerifier].decider.debuggerAssume(instance.term.toSeq, instance)
+            v.asInstanceOf[WorkerVerifier].decider.debuggerAssume(Seq(instance.term), instance)
             invalidateCounterexample()
             pushHistory(SiliconDebugSession.DebugStep.Instantiate(id, bindings), o)
             obl = Some(o.changedBy(s"instantiate [$id] with $bindings", o.copy(s = s1,
@@ -649,9 +651,9 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
         val eWitnesses = exists.eVars.map(_.zip(witnesses).map { case (d, (n, _)) => ast.LocalVarWithVersion(n, d.typ)() })
 
         val names = witnesses.map(_._1).mkString(", ")
-        val witness = DebugExp.createInstantiationInstance(id, s"witness of [$id]: $names",
+        val witness = InstantiationDebugExp(id, s"witness of [$id]: $names",
           eWitnesses.flatMap(exists.instantiateExp), exists.instantiate(witnesses.map(_._2)))
-        v.asInstanceOf[WorkerVerifier].decider.debuggerAssume(witness.term.toSeq, witness)
+        v.asInstanceOf[WorkerVerifier].decider.debuggerAssume(Seq(witness.term), witness)
 
         // Without the types of the bound variables, the witnesses can only be used by the prover, not in expressions.
         val store = eWitnesses.toSeq.flatMap(_.zip(witnesses)).foldLeft(o.s.g) { case (g, (w, (_, t))) => g + (w -> (t, Some(w))) }
@@ -662,7 +664,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
         pushHistory(SiliconDebugSession.DebugStep.Witness(id), o)
         obl = Some(o.changedBy(s"witness of [$id]", o.copy(s = o.s.copy(g = store),
           proverEmits = o.proverEmits ++ newEmits, assumptionsExp = o.assumptionsExp + witness)))
-        msgs += DebugMessage.info(s"Added [${witness.id}], the witness $names of [$id]: ${witness.finalExp.getOrElse(witness.term.get)}")
+        msgs += DebugMessage.info(s"Added [${witness.id}], the witness $names of [$id]: ${witness.finalExp.getOrElse(witness.term)}")
         result(msgs)
     }
   }
@@ -953,7 +955,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     obl.analysisLabels foreach v.decider.prover.assume
 
     msgs += DebugMessage.info("Initializing prover...")
-    obl.assumptionsExp foreach (debugExp => v.decider.debuggerAssume(debugExp.getAllTerms(new mutable.HashSet()), debugExp))
+    obl.assumptionsExp foreach (debugExp => v.decider.debuggerAssume(DebugGroupNode.termsOf(debugExp), debugExp))
     obl.copy(v = v)
   }
 
@@ -1029,7 +1031,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     * term and expression together with the assumptions the evaluation itself produced.
     */
   private def evalExp(e: ast.Exp, obl: ProofObligation, v: Verifier, msgs: mutable.ListBuffer[DebugMessage])
-                     : Option[(State, Term, ast.Exp, Verifier, InsertionOrderedSet[DebugExp])] = {
+                     : Option[(State, Term, ast.Exp, Verifier, InsertionOrderedSet[AnyDebugNode])] = {
     var resT: Term = null
     var resS: State = null
     var resE: ast.Exp = null
@@ -1056,7 +1058,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
   }
 
   private def evalAssumption(e: ast.Exp, obl: ProofObligation, isFree: Boolean, v: Verifier,
-                             msgs: mutable.ListBuffer[DebugMessage]): Option[(State, DebugExp, InsertionOrderedSet[DebugExp])] = {
+                             msgs: mutable.ListBuffer[DebugMessage]): Option[(State, DebugExp, InsertionOrderedSet[AnyDebugNode])] = {
     evalExp(e, obl, v, msgs) flatMap { case (resS, resT, resE, resV, evalAssumptions) =>
       val proved = isFree || resV.decider.prover.assert(resT, None)
       if (proved) {
@@ -1065,8 +1067,8 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
         // Created before telling the prover about it, so that it can already label it for a later :prove's UNSAT
         // core (see Decider.debuggerAssume); otherwise this assumption's first :prove could never show it as used,
         // since it would still have no label to report.
-        val debugExp = DebugExp.createInstance(e, resE).withTerm(resT)
-        resV.asInstanceOf[WorkerVerifier].decider.debuggerAssume(debugExp.getAllTerms(new mutable.HashSet()), debugExp)
+        val debugExp = DebugExp(None, isInternal = false, resT, Some(e), Some(resE))
+        resV.asInstanceOf[WorkerVerifier].decider.debuggerAssume(Seq(debugExp.term), debugExp)
         Some((resS, debugExp, evalAssumptions))
       } else {
         msgs += DebugMessage.error(s"Fail! Could not prove $e. Skipping")
@@ -1150,8 +1152,8 @@ object SiliconDebugSession {
   }
 
   /** The ids of the top-level assumptions a successful `:prove`'s UNSAT core shows Z3 actually used; see
-    * `DebugExp.unsatCoreLabel` and [[SiliconDebugSession.prove]]. */
-  def idsFromUnsatCoreLabels(labels: Set[String]): Set[Int] = labels.flatMap(DebugExp.idFromUnsatCoreLabel)
+    * `DebugCounter.unsatCoreLabel` and [[SiliconDebugSession.prove]]. */
+  def idsFromUnsatCoreLabels(labels: Set[String]): Set[Int] = labels.flatMap(DebugCounter.idFromUnsatCoreLabel)
 
   /**
     * The assumption ids and heap chunk numbers in `text`, separated by commas or spaces, e.g. `12, h3` for assumption

@@ -2,12 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// Copyright (c) 2011-2022 ETH Zurich.
+// Copyright (c) 2011-2026 ETH Zurich.
 
 package viper.silicon.rules
 
-import viper.silicon.debugger.DebugExp
 import viper.silicon.dependencyAnalysis.AnalysisInfos
+import viper.silicon.debugger.{DebugExp, DebugGroup}
 import viper.silicon.interfaces.VerificationResult
 import viper.silicon.rules.evaluator.{eval, evalQuantified, evals}
 import viper.silicon.state._
@@ -123,13 +123,14 @@ object havocSupporter extends SymbolicExecutionRules {
         v.decider.prover.comment("Check havocall receiver injectivity")
         val notInjectiveReason = QuasihavocallNotInjective(havocall)
         val comment = "QP receiver injectivity check is well-defined"
-        val injectivityDebugExp = Option.when(debugOn)(DebugExp.createInstance(comment, isInternal_ = true))
+        val injectivityDebugExp = Option.when(debugOn)(DebugExp.awaitTerm(comment, isInternal = true))
         v.decider.assume(FunctionPreconditionTransformer.transform(receiverInjectivityCheck, s.program), injectivityDebugExp, analysisInfos)
         v.decider.assert(receiverInjectivityCheck, analysisInfos) {
           case false =>
             val failure = createFailure(pve dueTo notInjectiveReason, v, s1, receiverInjectivityCheck, "QP receiver injective")
-            recordFailedAssertion(s1, v, receiverInjectivityCheck, injectivityDebugExp.flatMap(_.originalExp),
-              injectivityDebugExp.flatMap(_.finalExp), analysisInfos)
+            val debugFail = Option.when(debugOn)(
+              DebugExp.awaitTerm("Quasihavocall receiver injectivity (failed, assumed to continue)", isInternal = true))
+            recordFailedAssertion(s1, v, receiverInjectivityCheck, debugFail, analysisInfos)
             if (s1.retryLevel == 0 && v.reportFurtherErrors()) failure combine Q(s1, v1) else failure
           case true =>
             // Generate the inverse axioms
@@ -150,8 +151,10 @@ object havocSupporter extends SymbolicExecutionRules {
             )
             val comment = "Definitional axioms for havocall inverse functions"
             v.decider.prover.comment(comment)
-            v.decider.assume(inverseFunctions.definitionalAxioms, Option.when(debugOn)(DebugExp.createInstance(comment, isInternal_ = true)),
-              enforceAssumption = false, analysisInfos=analysisInfos)
+            val debugGroup = Option.when(debugOn)(DebugGroup.awaitChildren(comment))
+            // assume should accept one generic function for all children
+            v.decider.assume(inverseFunctions.definitionalAxioms,
+              debugGroup, isInternal = true, enforceAssumption = false, analysisInfos)
 
             // Call the havoc helper function, which returns a new heap, which is
             // partially havocked. Since we are executing a Havocall statement, we wrap
