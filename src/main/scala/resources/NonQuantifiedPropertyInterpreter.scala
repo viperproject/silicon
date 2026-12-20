@@ -14,6 +14,7 @@ import viper.silicon.state.chunks._
 import viper.silicon.utils.ast.{BigAnd, replaceVarsInExp}
 import viper.silicon.verifier.Verifier
 import viper.silver.ast
+import viper.silver.ast.utility.Simplifier
 import viper.silver.dependencyAnalysis.{OriginType, StringDependencyAnalysisSourceInfo}
 
 class NonQuantifiedPropertyInterpreter(heap: Iterable[Chunk], verifier: Verifier) extends PropertyInterpreter {
@@ -66,11 +67,16 @@ class NonQuantifiedPropertyInterpreter(heap: Iterable[Chunk], verifier: Verifier
      buildPathCondition(property.expression, Info(Map.empty, resourceID))
   }
 
+  /** Whether `e` reduces to the literal `true`, after the same simplification `DebugExp` applies to `finalExp`;
+    * see `DebugExp.apply`. */
+  private def isTriviallyTrue(e: ast.Exp): Boolean =
+    Simplifier.simplify(e, assumeWelldefinedness = true).isInstanceOf[ast.TrueLit]
+
   def buildPathConditionsForChunk(chunk: NonQuantifiedChunk, properties: Iterable[Property])
                                  : Iterable[(Term, Option[PreDebugAssumption])] = {
     properties.map { p =>
       val termExp = buildPathConditionForChunk(chunk, p)
-      val debugExp = termExp._2.map(e => DebugExp.awaitTerm(p.description, e, e, isInternal = e.isInstanceOf[ast.TrueLit]))
+      val debugExp = termExp._2.map(e => DebugExp.awaitTerm(p.description, e, e, isInternal = isTriviallyTrue(e)))
       (termExp._1, debugExp)
     }
   }
@@ -79,7 +85,7 @@ class NonQuantifiedPropertyInterpreter(heap: Iterable[Chunk], verifier: Verifier
                                     : Iterable[(Term, Option[PreDebugAssumption])] = {
     properties.map { p =>
       val termExp = buildPathConditionForResource(resourceID, p)
-      val debugExp = termExp._2.map(e => DebugExp.awaitTerm(p.description, e, e, isInternal = e.isInstanceOf[ast.TrueLit]))
+      val debugExp = termExp._2.map(e => DebugExp.awaitTerm(p.description, e, e, isInternal = isTriviallyTrue(e)))
       (termExp._1, debugExp)
     }
   }
