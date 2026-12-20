@@ -620,7 +620,7 @@ class DebugPrintConfiguration {
 
   def toModel: PrintConfigModel =
     PrintConfigModel(isPrintInternalEnabled, nChildrenToShow, printHierarchyLevel, isPrintAxiomsEnabled,
-      printInternalTermRepresentation, printOldHeaps, filterIdentifier)
+      printInternalTermRepresentation, printOldHeaps, filterIdentifier.orNull)
 
   def applyModel(m: PrintConfigModel): Unit = {
     isPrintInternalEnabled = m.printInternal
@@ -629,7 +629,7 @@ class DebugPrintConfiguration {
     isPrintAxiomsEnabled = m.printAxioms
     printInternalTermRepresentation = m.printInternalTermRepresentation
     printOldHeaps = m.printOldHeaps
-    filterIdentifier = m.filterIdentifier
+    filterIdentifier = Option(m.filterIdentifier).filter(_.nonEmpty)
   }
 
   def addHierarchyLevelForId(str: String): Unit ={

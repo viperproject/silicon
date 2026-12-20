@@ -242,13 +242,13 @@ class SiliconDebuggerCli(session: SiliconDebugSession,
 
   private def setFilter(): Unit = {
     val current = session.currentObligation.map(_.printConfig).getOrElse(new DebugPrintConfiguration().toModel)
-    out(current.filterIdentifier match {
+    out(Option(current.filterIdentifier).filter(_.nonEmpty) match {
       case Some(id) => s"Currently filtering by '$id'. Enter a new identifier, or nothing to clear the filter:"
       case None => "Not currently filtering. Enter an identifier to only show assumptions, heap chunks and store " +
         "entries that mention it (e.g. 'x' matches x, x@3 and x.f but not max):"
     })
     val input = readLineOr("").trim
-    report(session.setPrintConfig(current.copy(filterIdentifier = Option(input).filter(_.nonEmpty))))
+    report(session.setPrintConfig(current.copy(filterIdentifier = input)))
   }
 
   private def renderPrintConfig(c: PrintConfigModel): String =
@@ -258,7 +258,7 @@ class SiliconDebuggerCli(session: SiliconDebugSession,
       s"  isPrintAxiomsEnabled   = ${c.printAxioms}\n" +
       s"  printInternalTermReps  = ${c.printInternalTermRepresentation}\n" +
       s"  printOldHeaps          = ${c.printOldHeaps}\n" +
-      s"  filterIdentifier       = ${c.filterIdentifier.getOrElse("(none)")}\n"
+      s"  filterIdentifier       = ${Option(c.filterIdentifier).filter(_.nonEmpty).getOrElse("(none)")}\n"
 
   /** Reads a line, falling back to `default` when the input stream has reached its end. */
   private def readLineOr(default: String): String = Option(in()).getOrElse(default)

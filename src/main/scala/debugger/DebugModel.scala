@@ -133,8 +133,10 @@ case class PrintConfigModel(printInternal: Boolean,
                             printOldHeaps: Boolean,
                             /** Only show assumptions, heap chunks and store entries that mention this identifier
                               * (a variable or function name), e.g. `x` matches `x`, `x@3` and `x.f` but not `max`;
-                              * see `IdentifierFilter`. `None` shows everything, as usual. */
-                            filterIdentifier: Option[String] = None)
+                              * see `IdentifierFilter`. `null` or empty shows everything, as usual. A plain, possibly
+                              * null `String` (not `Option[String]`), like the DAP layer's other optional fields, so
+                              * that it serializes to JSON as a string rather than a Scala `Option` object. */
+                            filterIdentifier: String = null)
 
 case class ErrorInfoModel(message: String,
                           posString: String,
