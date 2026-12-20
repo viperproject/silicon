@@ -126,7 +126,8 @@ sealed trait DebugAssumptionNode[Self <: DebugAssumptionNode[Self]] extends Debu
     if (isInternal && !filter.includeInternal) None
     else Some(ExportNode(id, ExportNodeKind.Assumption, topLevelLabel(filter), description,
       finalExp.map(_.toString), Some(term.toString), isInternal, 0, childrenElided = false, "", sourcePos,
-      Seq.empty, dependencySource = dependencySource))
+      Seq.empty, quantifier = QuantifiedAssumption.quantifierOf(this).map(ExportNodeKind.quantifierName),
+      dependencySource = dependencySource))
   }
 }
 
