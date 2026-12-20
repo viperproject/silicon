@@ -32,16 +32,24 @@ object ObligationModelBuilder {
   private val RemovedSection = 6
 
   def build(obl: ProofObligation, failureIndex: Int = 0, proverArgs: Option[String] = None): ObligationModel = {
-    val filter = ExportNodeFilter.fromPrintConfig(obl.printConfig)
+    val filterIdentifier = obl.printConfig.filterIdentifier
+    val filter = ExportNodeFilter.fromPrintConfig(obl.printConfig) match {
+      // While filtering, search the whole tree rather than only what the depth/children settings would show,
+      // since a match below the usual cutoff would otherwise be silently missed.
+      case f if filterIdentifier.isDefined => f.copy(maxDepth = 100, maxChildren = Int.MaxValue)
+      case f => f
+    }
+    def filterChunks(h: DebugHeapModel): DebugHeapModel =
+      h.copy(chunks = IdentifierFilter.filter(h.chunks, filterIdentifier), intermediateHeaps = h.intermediateHeaps.map(filterChunks))
     ObligationModel(
       failureIndex = failureIndex,
       originalError = errorInfo(obl),
       branchConditions = branchConditionNodes(obl),
-      store = storeNodes(obl),
-      heaps = heapModels(obl),
+      store = IdentifierFilter.filter(storeNodes(obl), filterIdentifier),
+      heaps = heapModels(obl).map(filterChunks).filter(h => filterIdentifier.isEmpty || h.chunks.nonEmpty),
       axioms = if (obl.printConfig.isPrintAxiomsEnabled) axiomNodes(obl) else Seq.empty,
       declarations = if (obl.printConfig.isPrintAxiomsEnabled) declarationNodes(obl) else Seq.empty,
-      assumptions = assumptionNodes(obl, filter),
+      assumptions = IdentifierFilter.filter(assumptionNodes(obl, filter), filterIdentifier),
       assertion = assertionNode(obl),
       proverName = proverName(obl),
       proverArgs = proverArgs,

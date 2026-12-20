@@ -130,7 +130,11 @@ case class PrintConfigModel(printInternal: Boolean,
                             hierarchyLevel: Int,
                             printAxioms: Boolean,
                             printInternalTermRepresentation: Boolean,
-                            printOldHeaps: Boolean)
+                            printOldHeaps: Boolean,
+                            /** Only show assumptions, heap chunks and store entries that mention this identifier
+                              * (a variable or function name), e.g. `x` matches `x`, `x@3` and `x.f` but not `max`;
+                              * see `IdentifierFilter`. `None` shows everything, as usual. */
+                            filterIdentifier: Option[String] = None)
 
 case class ErrorInfoModel(message: String,
                           posString: String,
@@ -250,4 +254,24 @@ object ExportNodeFilter {
     * i.e. with a default print configuration and a maximal depth of 6, irrespective of the user's settings.
     */
   val assertion: ExportNodeFilter = fromPrintConfig(new DebugPrintConfiguration).copy(maxDepth = 6)
+}
+
+/** Filters `ExportNode`s by whether they mention a given identifier (a variable or function name), for
+  * `PrintConfigModel.filterIdentifier`. */
+object IdentifierFilter {
+  private val identifierToken = "[A-Za-z_][A-Za-z0-9_]*".r
+
+  /** The identifier-shaped tokens in `s`, e.g. `{"x", "f"}` for `"x@3.f"` and `{"gr"}` for `"gr(2)"` -- the `@n`
+    * SSA version suffix and any argument list are not identifier characters, so they fall out on their own. */
+  private def tokens(s: String): Set[String] = identifierToken.findAllIn(s).toSet
+
+  /** Whether `node` mentions `identifier` as a whole token, in its own text or that of any descendant. */
+  def matches(node: ExportNode, identifier: String): Boolean = {
+    val ownText = Seq(Some(node.label), node.expString, node.termString).flatten
+    ownText.exists(s => tokens(s).contains(identifier)) || node.children.exists(matches(_, identifier))
+  }
+
+  /** `nodes`, kept only where `identifier` is defined and `matches`; unfiltered if it is `None`. */
+  def filter(nodes: Seq[ExportNode], identifier: Option[String]): Seq[ExportNode] =
+    identifier.fold(nodes)(id => nodes.filter(matches(_, id)))
 }

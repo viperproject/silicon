@@ -58,7 +58,8 @@ class SiliconDebuggerCli(session: SiliconDebugSession,
         s"'ap' prove additional assumptions, 'p' to execute proof, 'x' to show a counterexample, " +
         s"'u' to unfold or 'f' to fold a predicate, 'cs' to switch to a case of the last fold or unfold, " +
         s"'i' to instantiate a forall assumption, 'w' to obtain a witness of an exists assumption, " +
-        s"'c' to change print configuration, 's' to change the SMT solver, 't' to change the timeout")
+        s"'c' to change print configuration, 'flt' to filter by a variable or function identifier, " +
+        s"'s' to change the SMT solver, 't' to change the timeout")
       try {
         val command = readLine()
         if (command == null) return
@@ -77,6 +78,7 @@ class SiliconDebuggerCli(session: SiliconDebugSession,
           case "p" | "prove" => report(session.prove())
           case "x" | "ce" | "counterexample" => showCounterexample()
           case "c" | "config" => changePrintConfiguration()
+          case "flt" | "filter" => setFilter()
           case "s" | "solver" | "choose different SMT solver" => changeSolver()
           case "t" | "timeout" => setTimeout()
           case _ => if (!stateCommand(command)) out("Invalid input!")
@@ -234,7 +236,19 @@ class SiliconDebuggerCli(session: SiliconDebugSession,
     val printTerms = readBool("printInternalTermRepresentation", current.printInternalTermRepresentation)
     val printOldHeaps = readBool("printOldHeaps", current.printOldHeaps)
 
-    report(session.setPrintConfig(PrintConfigModel(printInternal, nChildren, level, printAxioms, printTerms, printOldHeaps)))
+    report(session.setPrintConfig(PrintConfigModel(printInternal, nChildren, level, printAxioms, printTerms,
+      printOldHeaps, current.filterIdentifier)))
+  }
+
+  private def setFilter(): Unit = {
+    val current = session.currentObligation.map(_.printConfig).getOrElse(new DebugPrintConfiguration().toModel)
+    out(current.filterIdentifier match {
+      case Some(id) => s"Currently filtering by '$id'. Enter a new identifier, or nothing to clear the filter:"
+      case None => "Not currently filtering. Enter an identifier to only show assumptions, heap chunks and store " +
+        "entries that mention it (e.g. 'x' matches x, x@3 and x.f but not max):"
+    })
+    val input = readLineOr("").trim
+    report(session.setPrintConfig(current.copy(filterIdentifier = Option(input).filter(_.nonEmpty))))
   }
 
   private def renderPrintConfig(c: PrintConfigModel): String =
@@ -243,7 +257,8 @@ class SiliconDebuggerCli(session: SiliconDebugSession,
       s"  printHierarchyLevel    = ${c.hierarchyLevel}\n" +
       s"  isPrintAxiomsEnabled   = ${c.printAxioms}\n" +
       s"  printInternalTermReps  = ${c.printInternalTermRepresentation}\n" +
-      s"  printOldHeaps          = ${c.printOldHeaps}\n"
+      s"  printOldHeaps          = ${c.printOldHeaps}\n" +
+      s"  filterIdentifier       = ${c.filterIdentifier.getOrElse("(none)")}\n"
 
   /** Reads a line, falling back to `default` when the input stream has reached its end. */
   private def readLineOr(default: String): String = Option(in()).getOrElse(default)
