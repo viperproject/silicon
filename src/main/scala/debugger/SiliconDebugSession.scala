@@ -280,7 +280,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
   private def addImpureAssumption(e: ast.Exp, free: Boolean, o: ProofObligation,
                                   msgs: mutable.ListBuffer[DebugMessage]): DebugCommandResult = {
     val stmt = if (free) ast.Inhale(e)(e.pos) else ast.Assert(e)(e.pos)
-    execStatement(stmt, s"${if (free) "assume" else "assert"} $e", free, o, msgs)(
+    execStatement(stmt, s"${if (free) "inhale" else "assert"} $e", free, o, msgs)(
       failed = reason => s"Fail! Could not prove $e: $reason",
       succeeded = if (free) s"Added $e to the state." else s"Proved $e and added it to the assumptions.",
       infeasible = s"The state is infeasible after adding $e, e.g. because it adds more permission than the state " +
@@ -409,7 +409,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
     * `else`, since the user only ever explored one branch forward in time).
     *
     * Refuses (`Left`) if the session relied on anything that was not actually established by the program: a free
-    * assumption (`:assume`/`:af`, which only inhales - see [[addImpureAssumption]]) or a `:remove`, either of which
+    * assumption (`:inhale`/`:ih`, which only inhales - see [[addImpureAssumption]]) or a `:remove`, either of which
     * would make the exported code unsound if simply replayed. Also refuses `:instantiate` and `:witness`, since
     * turning them into `assert`s would need to also declare the witness's fresh variable at the target to stay
     * well-formed; a possible future extension (see the debugger backlog's item on this feature).
@@ -420,7 +420,7 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
       s"Cannot export this session as code: it ${why}, at '${step.description}'."
     steps.collectFirst {
       case s @ SiliconDebugSession.DebugStep.FreeAssumption(_) =>
-        refuse(s, "assumed something without proving it (:assume/:af)")
+        refuse(s, "assumed something without proving it (:inhale/:ih)")
       case s @ SiliconDebugSession.DebugStep.Remove(_) =>
         refuse(s, "removed an assumption or heap chunk (:remove)")
       case s @ SiliconDebugSession.DebugStep.Instantiate(_, _) =>
@@ -677,10 +677,10 @@ class SiliconDebugSession(verificationResults: List[VerificationResult],
         val allAssumptions = o.assumptionsExp ++ evalAssumptions + debugExp
         invalidateCounterexample()
         pushHistory(
-          if (free) SiliconDebugSession.DebugStep.FreeAssumption(s"assume $assumptionE")
+          if (free) SiliconDebugSession.DebugStep.FreeAssumption(s"inhale $assumptionE")
           else SiliconDebugSession.DebugStep.Statement(ast.Assert(assumptionE)(assumptionE.pos),
             s"assert $assumptionE", branchCondition = None), o)
-        obl = Some(o.changedBy(s"${if (free) "assume" else "assert"} $assumptionE",
+        obl = Some(o.changedBy(s"${if (free) "inhale" else "assert"} $assumptionE",
           o.copy(s = resS, assumptionsExp = allAssumptions)))
         result(msgs)
       case None =>
@@ -1099,7 +1099,7 @@ object SiliconDebugSession {
     case class Case(n: Int, condition: ast.Exp) extends DebugStep {
       def description: String = s"case $n"
     }
-    /** A free assumption (`:assume`/`:af`, i.e. an inhale): not actually proved, so it cannot be exported as code. */
+    /** A free assumption (`:inhale`/`:ih`, i.e. an inhale): not actually proved, so it cannot be exported as code. */
     case class FreeAssumption(code: String) extends DebugStep {
       def description: String = code
     }
