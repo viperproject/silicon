@@ -70,7 +70,7 @@ class NonQuantifiedPropertyInterpreter(heap: Iterable[Chunk], verifier: Verifier
                                  : Iterable[(Term, Option[PreDebugAssumption])] = {
     properties.map { p =>
       val termExp = buildPathConditionForChunk(chunk, p)
-      val debugExp = termExp._2.map(e => DebugExp.awaitTerm(p.description, e, e, isInternal = false))
+      val debugExp = termExp._2.map(e => DebugExp.awaitTerm(p.description, e, e, isInternal = e.isInstanceOf[ast.TrueLit]))
       (termExp._1, debugExp)
     }
   }
@@ -79,7 +79,7 @@ class NonQuantifiedPropertyInterpreter(heap: Iterable[Chunk], verifier: Verifier
                                     : Iterable[(Term, Option[PreDebugAssumption])] = {
     properties.map { p =>
       val termExp = buildPathConditionForResource(resourceID, p)
-      val debugExp = termExp._2.map(e => DebugExp.awaitTerm(p.description, e, e, isInternal = false))
+      val debugExp = termExp._2.map(e => DebugExp.awaitTerm(p.description, e, e, isInternal = e.isInstanceOf[ast.TrueLit]))
       (termExp._1, debugExp)
     }
   }
