@@ -209,16 +209,22 @@ class FunctionData(val programFunction: ast.Function,
      * recorded (see Silicon issue #1039). Branch conditions recorded while verifying postconditions
      * may mention the function's result, which is replaced by the corresponding function
      * application, since not all axioms that include these definitions bind the result.
-     * Branch conditions recorded inside a quantifier may mention its bound variables xs. Since
-     * definitions that mention xs are filtered out below anyway, we can soundly assume
-     * (forall xs :: guard ==> defs), which is equivalent to ((exists xs :: guard) ==> defs). */
+     * Definitions recorded inside a quantifier may mention its bound variables xs (snapshot maps
+     * created there are parameterised by xs, see State.recordsForFunction), as may the guard. We
+     * then emit (forall xs :: guard ==> defs), triggered by the applications of fresh symbols to xs,
+     * which also occur in the translated quantifier body. */
     def guarded(guards: Stack[Term], defs: Seq[Term]): Term = {
-      val conjuncts =
-        guards.flatMap(_.topLevelConjuncts).map(_.replace(formalResult, limitedFunctionApplication))
-      val (open, closed) = conjuncts.partition(_.freeVariables.exists(isBound))
-      val boundVars = open.flatMap(_.freeVariables).filter(isBound).distinct
-      val openGuard = if (open.isEmpty) True else Exists(boundVars, And(open), Seq())
-      Implies(And(closed), Implies(openGuard, And(defs)))
+      val guard = And(guards).replace(formalResult, limitedFunctionApplication)
+      val body = Implies(guard, And(defs))
+      val boundVars = body.freeVariables.filter(isBound).toSeq
+      if (boundVars.isEmpty) {
+        body
+      } else {
+        val triggers = And(defs).deepCollect {
+          case app @ App(f, args) if freshSymbols.contains(f.id) && boundVars.forall(args.contains) => app
+        }.distinct.map(Trigger(_))
+        Forall(boundVars, body, triggers)
+      }
     }
 
     val nestedTmp = (

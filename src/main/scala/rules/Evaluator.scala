@@ -501,7 +501,8 @@ object evaluator extends EvaluationRules {
           }
 
           evalOptions(s3, possibleConds, Seq.empty, Option.when(debugOn)(Seq.empty), v3)((s4, tConjuncts, eConjuncts, v4) => {
-            val s5 = s4.copy(h = s.h, g = s.g, quantifiedVariables = s.quantifiedVariables)
+            val s5 = s4.copy(h = s.h, g = s.g, quantifiedVariables = s.quantifiedVariables,
+              smCache = s4.smCache.withoutLocalSnapshotMaps(s.quantifiedVariables, s4.quantifiedVariables))
             Q(s5, And(tConjuncts), Option.when(debugOn)(BigAnd(eConjuncts.get)), v4)
           })
         })

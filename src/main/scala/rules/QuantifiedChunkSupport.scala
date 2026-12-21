@@ -546,8 +546,10 @@ object quantifiedChunkSupporter extends QuantifiedChunkSupport {
     // TODO: Consider if axioms can be simplified in case codomainQVars is empty
 
     val snapshotMaps = relevantChunks.map(_.snapshotMap)
-    // packagingWandSnapshots are always relevant; regular quantified variables only if they occur.
+    // packagingWandSnapshots are always relevant; regular quantified variables only if they occur, or if
+    // we are recording for a function axiom (see State.recordsForFunction).
     val relevantQvars = s.packagingWandSnapshots.map(_._1) ++ s.quantifiedVariables.map(_._1).filter(qvar =>
+      s.recordsForFunction ||
       snapshotMaps.exists(sm => sm.contains(qvar)) || optSmDomainDefinitionCondition.exists(_.contains(qvar)))
     val additionalFvfArgs = s.functionRecorderQuantifiedVariables().map(_._1) ++ relevantQvars
     val sm = freshSnapshotMap(s, resource, additionalFvfArgs, v)
@@ -716,7 +718,10 @@ object quantifiedChunkSupporter extends QuantifiedChunkSupport {
                            v: Verifier)
                           : (Term, Term) = {
 
-    val additionalSmArgs = s.packagingWandSnapshots.map(_._1) ++ s.relevantQuantifiedVariables(arguments).map(_._1)
+    val qvars =
+      if (s.recordsForFunction) s.functionRecorderQuantifiedVariables() ++ s.quantifiedVariables
+      else s.relevantQuantifiedVariables(arguments)
+    val additionalSmArgs = s.packagingWandSnapshots.map(_._1) ++ qvars.map(_._1)
     val sm = freshSnapshotMap(s, resource, additionalSmArgs, v)
     val smValueDef = BuiltinEquals(ResourceLookup(resource, sm, arguments, s.program), value)
 

@@ -173,6 +173,13 @@ final case class State(g: Store = Store(),
   def preserveAfterLocalEvaluation(post: State): State =
     State.preserveAfterLocalEvaluation(this, post)
 
+  /* When recording for a function axiom, snapshot maps created inside a quantifier are parameterised by
+   * all quantified variables in scope, even those that do not occur in the summarised chunks. Their
+   * definitions can then be emitted, in the axiom, under a quantifier over these variables, guarded by
+   * the branch conditions under which they were recorded, and triggered by the snapshot map
+   * applications that occur in the translated quantifier body (see Silicon issue #1039). */
+  def recordsForFunction: Boolean = functionRecorder != NoopFunctionRecorder
+
   def functionRecorderQuantifiedVariables(): Seq[(Var, Option[ast.AbstractLocalVar])] =
     functionRecorder.arguments.fold(Seq.empty[(Var, Option[ast.AbstractLocalVar])])(d => d)
 
@@ -612,7 +619,7 @@ object State {
              temporaryHeapRecord = post.temporaryHeapRecord,
              functionRecorder = post.functionRecorder,
              possibleTriggers = post.possibleTriggers,
-             smCache = post.smCache,
+             smCache = post.smCache.withoutLocalSnapshotMaps(pre.quantifiedVariables, post.quantifiedVariables),
              constrainableARPs = post.constrainableARPs)
   }
 

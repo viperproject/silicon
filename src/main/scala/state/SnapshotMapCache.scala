@@ -82,6 +82,14 @@ case class SnapshotMapCache private (
     this + (key, (smDef, totalPermissions, optSmDomainDefinitionCondition))
   }
 
+  /* Removes snapshot maps that mention quantified variables that are in scope after (post) but not
+   * before (pre) a local evaluation, i.e. that must not escape the quantifier they were created in. */
+  def withoutLocalSnapshotMaps(pre: Seq[(terms.Var, Any)], post: Seq[(terms.Var, Any)]): SnapshotMapCache = {
+    val local = post.map(_._1).toSet -- pre.map(_._1)
+    if (local.isEmpty) this
+    else copy(cache = cache.filterNot { case (_, (smDef, _, _)) => local.exists(smDef.sm.contains) })
+  }
+
   def +(key: SnapshotMapCache.InternalKey, value: SnapshotMapCache.InternalValue)
        : SnapshotMapCache = {
 
